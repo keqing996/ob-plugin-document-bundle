@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.7 · 2026-11-28
+
+### 更新日志
+
+- 在「文档包标记样式」中可选择「左侧 Badge」或「右侧 Badge」。左侧的小包裹与同级文件夹图标对齐，点击即可打开文档包。右侧的小包裹显示在名称后面。
+- 此前使用小图标 Badge 的用户升级后默认沿用右侧位置。文字 Badge、加粗标题和不展示仍可选择。
+
+适用于 Obsidian 1.8.7 及以上版本，支持桌面端和移动端。
+
+### Changes
+
+- Choose **Left badge** or **Right badge** under **Bundle marker style**. The left badge lines up with sibling folder icons and opens the bundle when clicked. The right badge appears after the bundle name.
+- Existing icon badge users keep the right-side placement on upgrade. Text badge, bold title, and no marker remain available.
+
+Requires Obsidian 1.8.7 or later on desktop or mobile.
+
 ## 1.1.6 · 2026-11-28
 
 ### 更新日志

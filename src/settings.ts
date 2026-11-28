@@ -34,5 +34,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isBundleBadgeMode(value: unknown): value is BundleBadgeMode {
-  return value === "none" || value === "icon" || value === "bold" || value === "text";
+  return value === "none" || value === "icon-left" || value === "icon" || value === "bold" || value === "text";
 }

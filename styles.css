@@ -54,10 +54,31 @@
   opacity: 0.92;
 }
 
-.documents-bundle-native-bundle-title > .nav-folder-collapse-indicator,
-.documents-bundle-native-bundle-title > .tree-item-icon,
-.documents-bundle-native-bundle-title > .collapse-icon {
+.documents-bundle-native-bundle-title > :is(.nav-folder-collapse-indicator, .tree-item-icon, .collapse-icon):not(:has(> .documents-bundle-native-bundle-icon)) {
   display: none;
+}
+
+/* Keep the native slot's size and indentation, including those set by themes. */
+.documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon) > :not(.documents-bundle-native-bundle-icon),
+.documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon)::before,
+.documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon)::after {
+  display: none;
+}
+
+.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon {
+  margin: 0;
+  transform: none;
+}
+
+.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon > svg.svg-icon {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2;
+  transform: none;
+}
+
+.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] > .documents-bundle-native-bundle-icon {
+  margin-inline-end: var(--size-4-1);
 }
 
 .documents-bundle-native-bundle > .nav-folder-children,

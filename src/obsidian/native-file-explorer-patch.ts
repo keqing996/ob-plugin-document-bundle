@@ -10,6 +10,7 @@ export const NATIVE_BUNDLE_TITLE_ACTIVE_CLASS = "documents-bundle-native-bundle-
 export const NATIVE_BUNDLE_CHILDREN_CLASS = "documents-bundle-native-bundle-children";
 export const NATIVE_BUNDLE_ICON_CLASS = "documents-bundle-native-bundle-icon";
 const NATIVE_BUNDLE_ICON_ID = "package";
+const FOLDER_ICON_SELECTOR = ".nav-folder-collapse-indicator, .tree-item-icon, .collapse-icon";
 
 type OpenBundle = (folderPath: string) => Promise<void>;
 type NativeFileExplorerPassName = "desktop" | "mobile";
@@ -20,7 +21,6 @@ interface NativeFileExplorerPass {
   titleSelfSelector: string;
   titleSelector: string;
   childrenSelector: string;
-  clickThroughSelector: string;
 }
 
 const DESKTOP_FILE_EXPLORER_PASS: NativeFileExplorerPass = {
@@ -28,8 +28,7 @@ const DESKTOP_FILE_EXPLORER_PASS: NativeFileExplorerPass = {
   folderSelector: ".workspace-leaf-content[data-type='file-explorer'] .nav-folder, .nav-folder",
   titleSelfSelector: ".nav-folder-title",
   titleSelector: ":scope > .nav-folder-title, .nav-folder-title",
-  childrenSelector: ":scope > .nav-folder-children, :scope > .tree-item-children, .nav-folder-children, .tree-item-children",
-  clickThroughSelector: ".nav-folder-collapse-indicator, .tree-item-icon, .collapse-icon"
+  childrenSelector: ":scope > .nav-folder-children, :scope > .tree-item-children, .nav-folder-children, .tree-item-children"
 };
 
 const MOBILE_FILE_EXPLORER_PASS: NativeFileExplorerPass = {
@@ -37,8 +36,7 @@ const MOBILE_FILE_EXPLORER_PASS: NativeFileExplorerPass = {
   folderSelector: ".workspace-drawer .tree-item, .workspace-drawer .nav-folder, .mobile-sidebar .tree-item, .mobile-sidebar .nav-folder, .nav-files-container .tree-item, .nav-files-container .nav-folder, .tree-item, .nav-folder",
   titleSelfSelector: ".tree-item-self, .nav-folder-title",
   titleSelector: ":scope > .tree-item-self, :scope > .nav-folder-title, .tree-item-self, .nav-folder-title",
-  childrenSelector: ":scope > .tree-item-children, :scope > .nav-folder-children, .tree-item-children, .nav-folder-children",
-  clickThroughSelector: ".tree-item-icon, .nav-folder-collapse-indicator, .collapse-icon"
+  childrenSelector: ":scope > .tree-item-children, :scope > .nav-folder-children, .tree-item-children, .nav-folder-children"
 };
 
 const NATIVE_PATH_ATTRIBUTES = ["data-path", "data-file-path", "data-folder-path", "aria-label", "title"] as const;
@@ -203,7 +201,7 @@ export class NativeFileExplorerPatch {
     }
 
     const listener = ((event: MouseEvent) => {
-      if (shouldLetNativeFolderClickContinue(event, pass)) {
+      if (shouldLetNativeFolderClickContinue(event)) {
         return;
       }
 
@@ -242,12 +240,12 @@ export class NativeFileExplorerPatch {
     titleEl.dataset.documentsBundleLabel = this.options.t("badge.bundle");
     titleEl.dataset.documentsBundleBadge = this.options.badgeMode;
 
-    if (this.options.badgeMode !== "icon") {
+    if (this.options.badgeMode !== "icon" && this.options.badgeMode !== "icon-left") {
       removeBundleIconElement(title);
       return;
     }
 
-    const icon = ensureBundleIconElement(title);
+    const icon = ensureBundleIconElement(title, this.options.badgeMode === "icon-left");
     if (icon.dataset.documentsBundleIcon !== NATIVE_BUNDLE_ICON_ID) {
       icon.dataset.documentsBundleIcon = NATIVE_BUNDLE_ICON_ID;
       setIcon(icon, NATIVE_BUNDLE_ICON_ID);
@@ -343,16 +341,22 @@ function getFolderChildrenElement(node: Element, pass: NativeFileExplorerPass): 
   return node.querySelector(pass.childrenSelector);
 }
 
-function ensureBundleIconElement(title: Element): HTMLElement {
-  const existingIcon = getBundleIconElement(title);
-  if (existingIcon) {
-    return existingIcon;
+function ensureBundleIconElement(title: Element, onLeft: boolean): HTMLElement {
+  let icon = getBundleIconElement(title);
+  if (!icon) {
+    icon = (title.ownerDocument ?? getActiveDocument()).createElement("span");
+    icon.classList.add(NATIVE_BUNDLE_ICON_CLASS);
+    icon.setAttribute("aria-hidden", "true");
   }
 
-  const icon = (title.ownerDocument ?? getActiveDocument()).createElement("span");
-  icon.classList.add(NATIVE_BUNDLE_ICON_CLASS);
-  icon.setAttribute("aria-hidden", "true");
-  title.appendChild(icon);
+  const slot = onLeft ? Array.from(title.children).find(child => child.matches(FOLDER_ICON_SELECTOR)) : null;
+  if (onLeft && !slot) {
+    // Some tree rows mount before Obsidian adds the folder icon.
+    if (title.firstElementChild !== icon) title.prepend(icon);
+  } else {
+    const parent = slot ?? title;
+    if (icon.parentElement !== parent) parent.appendChild(icon);
+  }
   return icon;
 }
 
@@ -364,13 +368,14 @@ function getBundleIconElement(title: Element): HTMLElement | null {
   return title.querySelector(`.${NATIVE_BUNDLE_ICON_CLASS}`);
 }
 
-function shouldLetNativeFolderClickContinue(event: MouseEvent, pass: NativeFileExplorerPass): boolean {
+function shouldLetNativeFolderClickContinue(event: MouseEvent): boolean {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
     return true;
   }
 
   const target = event.target instanceof Element ? event.target : null;
-  return Boolean(target?.closest(pass.clickThroughSelector));
+  const folderIcon = target?.closest(FOLDER_ICON_SELECTOR);
+  return Boolean(folderIcon && !getBundleIconElement(folderIcon));
 }
 
 function getBundleFolderChildSnapshots(folder: TFolder): BundleFolderChildSnapshot[] {

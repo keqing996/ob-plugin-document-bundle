@@ -99,7 +99,7 @@ Documents Bundle 会检查本地附件链接，把文件复制到 `assets/`，�
 
 - **Handle pasted and dropped attachments in bundles**：将文档包里的粘贴和拖入文件保存到当前文档包的 `assets/` 文件夹。
 - **Enhance native File Explorer**：在文件列表中标记文档包，视觉上隐藏内部主文档和 `assets/` 文件夹，并允许点击文档包标题打开主文档。
-- **Bundle marker style**：选择文档包标记样式：不显示、小图标、加粗标题，或 `Bundle` 文字标记。
+- **文档包标记样式**可选不展示、左侧 Badge、右侧 Badge、加粗标题或文字 Badge。左侧 Badge 显示在文件夹图标的位置，右侧 Badge 显示在文档包名称后面。
 
 ## 移动端支持
 

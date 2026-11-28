@@ -1,4 +1,4 @@
-export type BundleBadgeMode = "none" | "icon" | "bold" | "text";
+export type BundleBadgeMode = "none" | "icon-left" | "icon" | "bold" | "text";
 
 export interface DocumentsBundleSettings {
   handleBundleAttachments: boolean;

@@ -49,7 +49,8 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
       .addDropdown((dropdown) => {
         dropdown
           .addOption("none", this.plugin.t("settings.bundleBadgeMode.none"))
-          .addOption("icon", this.plugin.t("settings.bundleBadgeMode.icon"))
+          .addOption("icon-left", this.plugin.t("settings.bundleBadgeMode.iconLeft"))
+          .addOption("icon", this.plugin.t("settings.bundleBadgeMode.iconRight"))
           .addOption("bold", this.plugin.t("settings.bundleBadgeMode.bold"))
           .addOption("text", this.plugin.t("settings.bundleBadgeMode.text"))
           .setValue(this.plugin.settings.bundleBadgeMode)

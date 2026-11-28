@@ -30,7 +30,8 @@ describe("i18n", () => {
     expect(translate("en", "settings.bundleBadgeMode.name")).toBe("Bundle marker style");
     expect(translate("zh", "settings.bundleBadgeMode.name")).toBe("文档包标记样式");
     expect(translate("en", "settings.bundleBadgeMode.none")).toBe("No marker");
-    expect(translate("zh", "settings.bundleBadgeMode.icon")).toBe("小图标 Badge");
+    expect(translate("zh", "settings.bundleBadgeMode.iconLeft")).toBe("左侧 Badge");
+    expect(translate("zh", "settings.bundleBadgeMode.iconRight")).toBe("右侧 Badge");
     expect(translate("en", "settings.bundleBadgeMode.bold")).toBe("Bold title");
     expect(translate("zh", "settings.bundleBadgeMode.bold")).toBe("加粗标题");
     expect(translate("en", "settings.bundleBadgeMode.text")).toBe("Text badge");

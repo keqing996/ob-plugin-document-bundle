@@ -52,6 +52,10 @@ describe("settings", () => {
     });
   });
 
+  it.each(["icon-left", "icon"])("preserves the saved %s badge placement", (bundleBadgeMode) => {
+    expect(normalizeSettings({ bundleBadgeMode }).bundleBadgeMode).toBe(bundleBadgeMode);
+  });
+
   it("falls back to the default badge mode when a saved value is invalid", () => {
     expect(normalizeSettings({ bundleBadgeMode: "localized-badge" })).toEqual({
       handleBundleAttachments: true,

@@ -196,7 +196,7 @@ describe("native file explorer bundle cache", () => {
 });
 
 describe("native file explorer bundle badge mode", () => {
-  for (const mode of ["none", "icon", "bold", "text"] as const) {
+  for (const mode of ["none", "icon-left", "icon", "bold", "text"] as const) {
     it(`marks bundle nodes with ${mode} badge mode`, () => {
       const child = new FakeNativeElement().addClasses("nav-folder-children");
       const node = new FakeNativeElement(child);
@@ -209,10 +209,32 @@ describe("native file explorer bundle badge mode", () => {
       expect(title.dataset.documentsBundleLabel).toBe("Bundle");
       expect(title.classList.contains(NATIVE_BUNDLE_TITLE_CLASS)).toBe(true);
       expect(child.classList.contains(NATIVE_BUNDLE_CHILDREN_CLASS)).toBe(true);
-      expect(getBundleIcon(title)?.dataset.documentsBundleSetIcon).toBe(mode === "icon" ? "package" : undefined);
-      expect(getBundleIcon(title)?.classList.contains(NATIVE_BUNDLE_ICON_CLASS) ?? false).toBe(mode === "icon");
+      const hasIcon = mode === "icon" || mode === "icon-left";
+      expect(getBundleIcon(title)?.dataset.documentsBundleSetIcon).toBe(hasIcon ? "package" : undefined);
+      expect(getBundleIcon(title)?.classList.contains(NATIVE_BUNDLE_ICON_CLASS) ?? false).toBe(hasIcon);
     });
   }
+
+  it("moves a left badge into the native icon slot when the slot mounts later", () => {
+    const label = new FakeNativeElement();
+    const title = new FakeNativeElement(label);
+    const node = new FakeNativeElement();
+    const patch = fakePatch("icon-left");
+
+    markBundleNode(patch, node.asElement(), title.asElement(), "Bundle");
+    const icon = getBundleIcon(title);
+    expect(title.children).toEqual([icon, label]);
+
+    const slot = new FakeNativeElement().addClasses("tree-item-icon");
+    title.prepend(slot.asElement());
+    markBundleNode(patch, node.asElement(), title.asElement(), "Bundle");
+    markBundleNode(patch, node.asElement(), title.asElement(), "Bundle");
+    expect(title.children).toEqual([slot, label]);
+    expect(slot.children).toEqual([icon]);
+
+    unmarkBundleNode(patch, node.asElement(), title.asElement());
+    expect(slot.children).toEqual([]);
+  });
 
   it("removes the package icon when the badge mode changes away from icon", () => {
     const child = new FakeNativeElement().addClasses("nav-folder-children");
@@ -474,8 +496,24 @@ class FakeNativeElement {
     }
   }
 
+  get parentElement(): FakeNativeElement | null {
+    return this.parent;
+  }
+
+  get firstElementChild(): FakeNativeElement | null {
+    return this.children[0] ?? null;
+  }
+
+  prepend(child: Element): void {
+    const fakeChild = child as unknown as FakeNativeElement;
+    fakeChild.remove();
+    fakeChild.parent = this;
+    this.children.unshift(fakeChild);
+  }
+
   appendChild(child: Element): Element {
     const fakeChild = child as unknown as FakeNativeElement;
+    fakeChild.remove();
     fakeChild.parent = this;
     this.children.push(fakeChild);
     return child;

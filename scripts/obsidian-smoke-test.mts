@@ -313,7 +313,39 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
       lateRow.remove();
     }
 
+    const badgeSelector = '.documents-bundle-native-bundle-icon';
+    const rowLabel = title => title.querySelector('.nav-folder-title-content');
+    const regularTitle = regularFolderNode.querySelector(':scope > .nav-folder-title');
+    const regularSlot = regularTitle.querySelector('.tree-item-icon');
+    const centerX = element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    plugin.settings.bundleBadgeMode = 'text';
+    await plugin.saveSettings();
+    const textBadge = getComputedStyle(markedExistingTitle(), '::after');
+    assert(textBadge.content === '"Bundle"' && textBadge.display !== 'none' && textBadge.visibility === 'visible', 'Text mode did not render the Bundle label.');
+
+    plugin.settings.bundleBadgeMode = 'bold';
+    await plugin.saveSettings();
+    assert(Number(getComputedStyle(rowLabel(markedExistingTitle())).fontWeight) >= 600, 'Bold mode did not render a bold bundle name.');
+
+    plugin.settings.bundleBadgeMode = 'icon-left';
+    await plugin.saveSettings();
+    const leftTitle = markedExistingTitle();
+    const leftBadge = leftTitle.querySelector(badgeSelector);
+    assert(leftBadge?.parentElement.matches('.tree-item-icon'), 'Left badge did not use the native folder icon slot.');
+    assert(leftBadge.getBoundingClientRect().width > 0 && Math.abs(centerX(leftBadge) - centerX(regularSlot)) < 1, 'Left badge did not align with the sibling folder icon.');
+    assert(Math.abs(rowLabel(leftTitle).getBoundingClientRect().left - rowLabel(regularTitle).getBoundingClientRect().left) < 1, 'Left badge shifted the bundle name.');
+    leftBadge.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await waitForTree(() => window.app.workspace.getActiveFile()?.path === 'Existing Bundle/Existing Bundle.md', 'Clicking the left badge did not open the bundle.');
+
+    await window.app.workspace.getLeaf(false).openFile(vault.getFileByPath('Standalone.md'));
+    plugin.settings.bundleBadgeMode = 'icon';
+    await plugin.saveSettings();
     const titleForOpen = markedExistingTitle();
+    const rightBadge = titleForOpen.querySelector(badgeSelector);
+    assert(titleForOpen.querySelectorAll(badgeSelector).length === 1 && rightBadge.getBoundingClientRect().left >= rowLabel(titleForOpen).getBoundingClientRect().right - 1, 'Right badge did not appear after the name.');
     titleForOpen.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await sleep(750);
     const clickOpenedExisting = window.app.workspace.getActiveFile()?.path === 'Existing Bundle/Existing Bundle.md';
