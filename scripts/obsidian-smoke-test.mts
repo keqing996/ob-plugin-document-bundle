@@ -232,14 +232,19 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
     assert(plugin.settings.handleBundleAttachments === true, 'Bundle attachment handling should default to enabled.');
     assert(plugin.settings.bundleBadgeMode === 'icon', 'Bundle marker style should default to the small icon badge.');
 
+    const waitForTree = async (condition, message) => {
+      for (let i = 0; i < 200; i++) {
+        if (condition()) return;
+        await sleep(25);
+      }
+      throw new Error(message);
+    };
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     window.app.workspace.leftSplit?.expand?.();
     if (commandExists('file-explorer:open')) {
       window.app.commands.executeCommandById('file-explorer:open');
     }
-    await sleep(1000);
-    plugin.refreshNativeFileExplorerPatch?.();
-    await sleep(500);
+    await waitForTree(() => document.querySelector('.documents-bundle-native-bundle-title[data-documents-bundle-path="Existing Bundle"]'), 'Existing Bundle did not appear in the native Files pane.');
 
     const nativeBundleTitles = [...document.querySelectorAll('.documents-bundle-native-bundle-title')]
       .map((title) => ({
@@ -261,9 +266,7 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
     const existingBundleDisclosureHidden = !existingBundleDisclosureIcon || getComputedStyle(existingBundleDisclosureIcon).display === 'none';
     assert(existingBundleDisclosureHidden, 'Existing Bundle native disclosure icon should be hidden.');
     existingNativeTitle.querySelector('.collapse-icon')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    await sleep(500);
-    plugin.refreshNativeFileExplorerPatch?.();
-    await sleep(250);
+    await waitForTree(() => document.querySelector('.nav-folder[data-documents-bundle-path="Existing Bundle"] > .documents-bundle-native-bundle-children'), 'Expanded bundle children did not receive the bundle marker.');
 
     const existingNativeTitleAfterExpand = [...document.querySelectorAll('.documents-bundle-native-bundle-title')]
       .find((title) => title.dataset.documentsBundlePath === 'Existing Bundle' || title.innerText.includes('Existing Bundle'));
@@ -286,7 +289,31 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
     assert(existingBundleInternalsHidden, 'Existing Bundle internals were not hidden in the native Files pane: ' + JSON.stringify(existingBundleChildrenDiagnostic));
     assert(!regularFolderChildrenHidden, 'Regular Folder children were incorrectly hidden.');
 
-    const titleForOpen = existingNativeTitleAfterExpand || existingNativeTitle;
+    // Drive the transition in both directions without opening a file or calling a plugin refresh.
+    const markedExistingTitle = () => document.querySelector('.documents-bundle-native-bundle-title[data-documents-bundle-path="Existing Bundle"]');
+    const extra = await vault.create('Existing Bundle/Extra.md', '');
+    await waitForTree(() => !markedExistingTitle(), 'Adding an extra file did not clear the bundle marker.');
+    await vault.delete(extra);
+    await waitForTree(markedExistingTitle, 'Removing the extra file did not restore the bundle marker.');
+
+    // Simulate a native tree row that mounts first and receives its path in a later frame.
+    const lateRow = document.createElement('div');
+    lateRow.className = 'nav-folder';
+    const lateTitle = lateRow.appendChild(document.createElement('div'));
+    lateTitle.className = 'nav-folder-title';
+    // Mount beside the virtualized list so Obsidian does not remove our test row during layout.
+    markedExistingTitle().closest('.workspace-leaf-content').appendChild(lateRow);
+    try {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      lateTitle.dataset.path = 'Existing Bundle';
+      await waitForTree(() => lateTitle.dataset.documentsBundlePath === 'Existing Bundle', 'A late folder path was missed.');
+      lateTitle.dataset.path = 'Regular Folder';
+      await waitForTree(() => !lateTitle.dataset.documentsBundlePath, 'A recycled folder row kept a stale bundle marker.');
+    } finally {
+      lateRow.remove();
+    }
+
+    const titleForOpen = markedExistingTitle();
     titleForOpen.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await sleep(750);
     const clickOpenedExisting = window.app.workspace.getActiveFile()?.path === 'Existing Bundle/Existing Bundle.md';
@@ -437,7 +464,6 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
     const afterVaultMigration = await plugin.buildVaultAttachmentMigrationReport();
     assert(afterVaultMigration.attachmentsToMove === 0, 'Vault migration left pending attachments: ' + afterVaultMigration.attachmentsToMove + '.');
 
-    plugin.refreshNativeFileExplorerPatch?.();
     await sleep(500);
     const postMutationScan = plugin.scanBundles();
     const postMutationMarkedBundles = [...document.querySelectorAll('.documents-bundle-native-bundle-title')]

@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { Platform, TFolder, type App } from "obsidian";
+import { Platform, TFolder, type App, type TAbstractFile } from "obsidian";
 import {
   getFolderPathFromNativeNode,
   NativeFileExplorerPatch,
@@ -31,13 +31,13 @@ describe("native file explorer folder path matching", () => {
     expect(getFolderPathFromNativeNode(
       fakeElement({ "data-path": "Test" }),
       fakeElement({ textContent: "Test" }),
-      bundlePaths
+      (path) => bundlePaths.has(path)
     )).toBe("Test");
 
     expect(getFolderPathFromNativeNode(
       fakeElement(),
       fakeElement({ textContent: "Test" }),
-      bundlePaths
+      (path) => bundlePaths.has(path)
     )).toBeNull();
   });
 
@@ -47,7 +47,7 @@ describe("native file explorer folder path matching", () => {
     expect(getFolderPathFromNativeNode(
       fakeElement({ "data-path": "Note/Test" }),
       fakeElement({ textContent: "Test" }),
-      bundlePaths
+      (path) => bundlePaths.has(path)
     )).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe("native file explorer folder path matching", () => {
     const title = new FakeNativeElement().addChildren(nestedPath);
     const node = new FakeNativeElement();
 
-    expect(getFolderPathFromNativeNode(node.asElement(), title.asElement(), bundlePaths)).toBe("Projects/Bundle");
+    expect(getFolderPathFromNativeNode(node.asElement(), title.asElement(), (path) => bundlePaths.has(path))).toBe("Projects/Bundle");
   });
 });
 
@@ -70,7 +70,7 @@ describe("native file explorer platform passes", () => {
     const doc = new FakeNativeDocument({ desktopNodes: [node] });
     vi.stubGlobal("activeDocument", doc.asDocument());
 
-    fakePatch("text", fakeBundleRoot()).refresh();
+    fakePatch("text", [fakeBundleFolder("Bundle")]).refresh();
 
     expect(doc.queries).toHaveLength(1);
     expect(doc.queries[0]).toContain("workspace-leaf-content");
@@ -89,7 +89,7 @@ describe("native file explorer platform passes", () => {
     const doc = new FakeNativeDocument({ mobileNodes: [node] });
     vi.stubGlobal("activeDocument", doc.asDocument());
 
-    fakePatch("text", fakeBundleRoot()).refresh();
+    fakePatch("text", [fakeBundleFolder("Bundle")]).refresh();
 
     expect(doc.queries).toHaveLength(1);
     expect(doc.queries[0]).toContain("workspace-drawer");
@@ -98,6 +98,100 @@ describe("native file explorer platform passes", () => {
     expect(title.classList.contains(NATIVE_BUNDLE_TITLE_CLASS)).toBe(true);
     expect(children.classList.contains(NATIVE_BUNDLE_CHILDREN_CLASS)).toBe(true);
     expect(title.dataset.documentsBundlePath).toBe("Bundle");
+  });
+});
+
+describe("native file explorer bundle cache", () => {
+  it("only rechecks the affected folder, coalescing changes during a pending frame", () => {
+    const changed = fakeBundleFolder("Changed");
+    const sibling = fakeBundleFolder("Sibling");
+    const hidden = fakeBundleFolder("Hidden");
+    const readChildren = (folder: TFolder) => {
+      const children = folder.children;
+      const read = vi.fn(() => children);
+      Object.defineProperty(folder, "children", { get: read });
+      return read;
+    };
+    const changedReads = readChildren(changed);
+    const siblingReads = readChildren(sibling);
+    const hiddenReads = readChildren(hidden);
+    const { patch, titles, frames } = renderFolders([changed, sibling, hidden], ["Changed", "Sibling"]);
+    const initialReads = changedReads.mock.calls.length;
+    expect(initialReads).toBeGreaterThan(0);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual(["Changed", "Sibling"]);
+
+    const extra = fakeFile("Changed/extra.md");
+    changed.children.push(extra);
+    const beforeRefresh = changedReads.mock.calls.length;
+    patch.scheduleRefresh();
+    patch.handleVaultChange(extra);
+    patch.handleVaultChange(extra);
+    expect(frames).toHaveLength(1);
+    frames.shift()!(0);
+
+    expect(titles[0].dataset.documentsBundlePath).toBeUndefined();
+    expect(changedReads.mock.calls.length - beforeRefresh).toBe(initialReads);
+    expect(siblingReads).toHaveBeenCalledTimes(initialReads);
+    expect(hiddenReads).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the source and destination of a file move", () => {
+    const from = fakeBundleFolder("From");
+    const to = fakeBundleFolder("To");
+    const extra = fakeFile("From/extra.md");
+    from.children.push(extra);
+    const { patch, titles, frames } = renderFolders([from, to], ["From", "To"]);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual([undefined, "To"]);
+
+    const oldPath = extra.path;
+    from.children.pop();
+    extra.path = "To/extra.md";
+    to.children.push(extra);
+    patch.handleVaultChange(extra, oldPath);
+    frames.shift()!(0);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual(["From", undefined]);
+  });
+
+  it("resolves renamed or replaced folders by their current path and identity", () => {
+    const folder = fakeBundleFolder("Before");
+    const folders = [folder];
+    const { patch, titles, frames } = renderFolders(folders, ["Before", "After"]);
+    expect(titles[0].dataset.documentsBundlePath).toBe("Before");
+
+    Object.assign(folder, { path: "After", name: "After" });
+    patch.handleVaultChange(folder, "Before");
+    frames.shift()!(0);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual([undefined, undefined]);
+
+    // A delete and recreate can occupy the same path before the next paint.
+    folders[0] = fakeBundleFolder("After");
+    patch.handleVaultChange(folder);
+    patch.handleVaultChange(folders[0]);
+    frames.shift()!(0);
+    expect(titles[1].dataset.documentsBundlePath).toBe("After");
+  });
+
+  it("rechecks ancestors after a subtree move and when an enclosing bundle changes status", () => {
+    const outer = fakeBundleFolder("Outer");
+    const assets = fakeFolder("assets", "assets");
+    const inner = fakeBundleFolder("assets/Inner");
+    assets.children = [inner];
+    inner.parent = assets;
+    const { patch, titles, frames } = renderFolders([outer, assets, inner], ["Outer", "assets/Inner", "Outer/assets/Inner"]);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual(["Outer", "assets/Inner", undefined]);
+
+    outer.children.push(assets);
+    Object.assign(assets, { path: "Outer/assets", parent: outer });
+    inner.path = "Outer/assets/Inner";
+    patch.handleVaultChange(assets, "assets");
+    frames.shift()!(0);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual(["Outer", undefined, undefined]);
+
+    const extra = fakeFile("Outer/extra.md");
+    outer.children.push(extra);
+    patch.handleVaultChange(extra);
+    frames.shift()!(0);
+    expect(titles.map(title => title.dataset.documentsBundlePath)).toEqual([undefined, undefined, "Outer/assets/Inner"]);
   });
 });
 
@@ -199,14 +293,14 @@ function fakeElement(options: { textContent?: string } & Record<string, string |
   } as unknown as Element;
 }
 
-function fakePatch(badgeMode: BundleBadgeMode, root: TFolder = fakeFolder("", "")): NativeFileExplorerPatch {
+function fakePatch(badgeMode: BundleBadgeMode, folders: TFolder[] = []): NativeFileExplorerPatch {
   return new NativeFileExplorerPatch({
     app: {
       workspace: {
         getActiveFile: () => ({ path: "Bundle/Bundle.md" })
       },
       vault: {
-        getRoot: () => root
+        getFolderByPath: (path: string) => folders.find(folder => folder.path === path) ?? null
       }
     } as unknown as App,
     attachmentFolderName: "assets",
@@ -238,18 +332,31 @@ function setDesktopPlatform(isDesktopApp: boolean): void {
   (Platform as { isDesktopApp: boolean }).isDesktopApp = isDesktopApp;
 }
 
-function fakeBundleRoot(): TFolder {
-  const assetsFolder = fakeFolder("Bundle/assets", "assets");
-  const bundleFolder = fakeFolder("Bundle", "Bundle", [
-    { path: "Bundle/Bundle.md", name: "Bundle.md" },
-    assetsFolder
-  ]);
-  return fakeFolder("", "", [bundleFolder]);
+function renderFolders(folders: TFolder[], paths: string[]) {
+  const titles = paths.map(path => new FakeNativeElement(null, { "data-path": path }).addClasses("nav-folder-title"));
+  const desktopNodes = titles.map(title => new FakeNativeElement().addClasses("nav-folder").addChildren(title));
+  vi.stubGlobal("activeDocument", new FakeNativeDocument({ desktopNodes }).asDocument());
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("window", { requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(cb) });
+  const patch = fakePatch("text", folders);
+  patch.refresh();
+  return { patch, titles, frames };
 }
+
+function fakeBundleFolder(path: string): TFolder {
+  const name = path.split("/").pop()!;
+  return fakeFolder(path, name, [fakeFile(path + "/" + name + ".md")]);
+}
+
+function fakeFile(path: string): TAbstractFile {
+  return { path, name: path.split("/").pop()! } as TAbstractFile;
+}
+
+const vaultRoot = Object.assign(new TFolder(), { path: "/", name: "", parent: null, children: [] });
 
 function fakeFolder(path: string, name: string, children: unknown[] = []): TFolder {
   const folder = new TFolder();
-  Object.assign(folder, { path, name, children });
+  Object.assign(folder, { path, name, children, parent: vaultRoot });
   return folder as TFolder;
 }
 
@@ -280,6 +387,7 @@ class FakeNativeDocument {
 }
 
 class FakeNativeElement {
+  readonly isConnected = true;
   readonly classList = new FakeClassList();
   readonly dataset: Record<string, string | undefined> = {};
   readonly ownerDocument = {

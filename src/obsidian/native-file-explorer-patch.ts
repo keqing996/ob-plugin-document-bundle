@@ -1,5 +1,6 @@
-import { Platform, setIcon, TFolder, type App } from "obsidian";
+import { Platform, setIcon, TFolder, type App, type TAbstractFile } from "obsidian";
 import { getBundleInfoFromFolderPath, isBundleFolderSnapshot, type BundleFolderChildSnapshot } from "../core/bundle";
+import { dirname } from "../core/path";
 import type { Translate } from "../i18n";
 import type { BundleBadgeMode } from "../types";
 
@@ -52,8 +53,17 @@ interface NativeFileExplorerPatchOptions {
 
 export class NativeFileExplorerPatch {
   private observer: MutationObserver | null = null;
+  private observedBody: HTMLElement | null = null;
+  // Cache the folder's own structure. Ancestor membership can change when a subtree moves.
+  private bundleStatus = new WeakMap<TFolder, boolean>();
   private refreshFrame: number | null = null;
   private readonly listeners = new Map<Element, EventListener>();
+
+  private readonly onTreeClick = (event: MouseEvent): void => {
+    if (event.target instanceof Element && event.target.closest(getNativeFileExplorerPass().titleSelfSelector)) {
+      this.scheduleRefresh();
+    }
+  };
 
   constructor(private readonly options: NativeFileExplorerPatchOptions) {}
 
@@ -64,14 +74,26 @@ export class NativeFileExplorerPatch {
     }
 
     this.refresh();
-    this.observer = new MutationObserver(() => this.scheduleRefresh());
+    const pass = getNativeFileExplorerPass();
+    this.observedBody = doc.body;
+    doc.body.addEventListener("click", this.onTreeClick, true);
+    this.observer = new MutationObserver((records) => {
+      if (records.some((record) => affectsFileTree(record, pass))) {
+        this.scheduleRefresh();
+      }
+    });
     this.observer.observe(doc.body, {
+      attributes: true,
+      attributeFilter: [...NATIVE_PATH_ATTRIBUTES, "aria-expanded"],
       childList: true,
       subtree: true
     });
   }
 
   disable(): void {
+    this.observedBody?.removeEventListener("click", this.onTreeClick, true);
+    this.observedBody = null;
+    this.bundleStatus = new WeakMap();
     this.observer?.disconnect();
     this.observer = null;
     if (this.refreshFrame !== null) {
@@ -103,7 +125,6 @@ export class NativeFileExplorerPatch {
     }
 
     const pass = getNativeFileExplorerPass();
-    const bundlePaths = this.collectBundleFolderPaths();
     const folderNodes = doc.querySelectorAll(pass.folderSelector);
     const seenTitles = new Set<Element>();
 
@@ -114,13 +135,37 @@ export class NativeFileExplorerPatch {
       }
       seenTitles.add(title);
 
-      const folderPath = getFolderPathFromNativeNode(node, title, bundlePaths);
-      if (folderPath && bundlePaths.has(folderPath)) {
+      const folderPath = getFolderPathFromNativeNode(node, title, this.isBundlePath);
+      if (folderPath) {
         this.markBundleNode(node, title, folderPath, pass);
       } else {
         this.unmarkBundleNode(node, title, pass);
       }
     }
+
+    for (const [title, listener] of this.listeners) {
+      if (!title.isConnected) {
+        title.removeEventListener("click", listener, true);
+        this.listeners.delete(title);
+      }
+    }
+  }
+
+  handleVaultChange(file: TAbstractFile, oldPath?: string): void {
+    if (file instanceof TFolder) {
+      this.bundleStatus.delete(file);
+    }
+    // A deleted file may already be detached from its parent.
+    for (const path of oldPath ? [oldPath, file.path] : [file.path]) {
+      const parent = this.options.app.vault.getFolderByPath(dirname(path));
+      if (parent) this.bundleStatus.delete(parent);
+    }
+    this.scheduleRefresh();
+  }
+
+  resetBundleCache(): void {
+    this.bundleStatus = new WeakMap();
+    this.scheduleRefresh();
   }
 
   scheduleRefresh(): void {
@@ -128,8 +173,6 @@ export class NativeFileExplorerPatch {
       return;
     }
 
-    // Obsidian updates the file explorer in DOM batches; coalesce those mutations into
-    // one vault/DOM scan so large vaults do not refresh once per changed node.
     this.refreshFrame = window.requestAnimationFrame(() => {
       this.refreshFrame = null;
       this.refresh();
@@ -217,26 +260,39 @@ export class NativeFileExplorerPatch {
     title.classList.toggle(NATIVE_BUNDLE_TITLE_ACTIVE_CLASS, activePath === bundle.mainFilePath);
   }
 
-  private collectBundleFolderPaths(): Set<string> {
-    const bundlePaths = new Set<string>();
+  private readonly isBundlePath = (path: string): boolean => {
+    const folder = this.options.app.vault.getFolderByPath(path);
+    if (!folder?.parent || folder.path !== path || !this.matchesBundle(folder)) {
+      return false;
+    }
 
-    const walk = (folder: TFolder): void => {
-      for (const child of folder.children) {
-        if (!(child instanceof TFolder)) {
-          continue;
-        }
+    // The explorer presents an outer bundle as one document, including its assets subtree.
+    for (let ancestor = folder.parent; ancestor.parent; ancestor = ancestor.parent) {
+      if (this.matchesBundle(ancestor)) return false;
+    }
+    return true;
+  };
 
-        if (isBundleFolderSnapshot(child.path, getBundleFolderChildSnapshots(child), this.options.attachmentFolderName)) {
-          bundlePaths.add(child.path);
-        } else {
-          walk(child);
-        }
-      }
-    };
+  private matchesBundle(folder: TFolder): boolean {
+    const cached = this.bundleStatus.get(folder);
+    if (cached !== undefined) return cached;
 
-    walk(this.options.app.vault.getRoot());
-    return bundlePaths;
+    const matches = folder.children.length <= 2
+      && isBundleFolderSnapshot(folder.path, getBundleFolderChildSnapshots(folder), this.options.attachmentFolderName);
+    this.bundleStatus.set(folder, matches);
+    return matches;
   }
+}
+
+function affectsFileTree(record: MutationRecord, pass: NativeFileExplorerPass): boolean {
+  if (record.target.instanceOf(Element) && record.target.closest(pass.folderSelector)) {
+    return true;
+  }
+
+  // The explorer itself can be mounted after the plugin has loaded.
+  return Array.from(record.addedNodes).some((node) =>
+    node.instanceOf(Element) && (node.matches(pass.folderSelector) || node.querySelector(pass.folderSelector))
+  );
 }
 
 function getActiveDocument(): Document {
@@ -249,11 +305,11 @@ function getNativeFileExplorerPass(): NativeFileExplorerPass {
     : MOBILE_FILE_EXPLORER_PASS;
 }
 
-export function getFolderPathFromNativeNode(node: Element, title: Element, bundlePaths: Set<string>): string | null {
+export function getFolderPathFromNativeNode(node: Element, title: Element, isBundlePath: (path: string) => boolean): string | null {
   for (const element of getPathCandidateElements(node, title)) {
     for (const attribute of NATIVE_PATH_ATTRIBUTES) {
       const value = element.getAttribute(attribute)?.trim();
-      if (value && bundlePaths.has(value)) {
+      if (value && isBundlePath(value)) {
         return value;
       }
     }
@@ -261,16 +317,19 @@ export function getFolderPathFromNativeNode(node: Element, title: Element, bundl
   return null;
 }
 
-function getPathCandidateElements(node: Element, title: Element): Element[] {
-  const elements = [title, node];
+function* getPathCandidateElements(node: Element, title: Element): Iterable<Element> {
+  yield title;
+  yield node;
+
+  const seen = new Set([title, node]);
   for (const attribute of NATIVE_PATH_ATTRIBUTES) {
     for (const candidate of [title.querySelector(`[${attribute}]`), node.querySelector(`[${attribute}]`)]) {
-      if (candidate && !elements.includes(candidate)) {
-        elements.push(candidate);
+      if (candidate && !seen.has(candidate)) {
+        seen.add(candidate);
+        yield candidate;
       }
     }
   }
-  return elements;
 }
 
 function getFolderTitleElement(node: Element, pass: NativeFileExplorerPass): Element | null {

@@ -118,12 +118,16 @@ export default class DocumentsBundlePlugin extends Plugin {
       this.addFileMenuItems(menu, file);
     }));
 
+    this.app.workspace.onLayoutReady(() => this.nativeFileExplorerPatch?.resetBundleCache());
+    this.registerEvent(this.app.vault.on("create", (file) => this.nativeFileExplorerPatch?.handleVaultChange(file)));
+    this.registerEvent(this.app.vault.on("delete", (file) => this.nativeFileExplorerPatch?.handleVaultChange(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      this.nativeFileExplorerPatch?.handleVaultChange(file, oldPath);
       void this.handleVaultRename(file, oldPath);
     }));
 
     this.registerEvent(this.app.workspace.on("file-open", () => {
-      this.refreshNativeFileExplorerPatch();
+      this.nativeFileExplorerPatch?.scheduleRefresh();
     }));
 
     this.registerEvent(this.app.workspace.on("editor-paste", (event, editor, view) => {
@@ -790,7 +794,7 @@ export default class DocumentsBundlePlugin extends Plugin {
   }
 
   refreshNativeFileExplorerPatch(): void {
-    this.nativeFileExplorerPatch?.refresh();
+    this.nativeFileExplorerPatch?.scheduleRefresh();
   }
 
   private resolveObsidianAttachmentTarget(input: AttachmentLinkResolveInput): string | null {

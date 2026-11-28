@@ -1,0 +1,17 @@
+# Changelog
+
+## 1.1.6 · 2026-11-28
+
+### 更新日志
+
+- 修复文件列表中文档包标记偶尔延迟更新的问题。新建、删除或移动文件后，相关文件夹会自动显示或移除标记。展开文件夹时，即使 Obsidian 稍后才填入路径，也能识别文档包。
+- 减少大型仓库同步和批量导入时的刷新开销。插件按需检查文件树已渲染的文件夹，复用识别结果。跨目录移动文件时，只清除相关目录的缓存。
+
+适用于 Obsidian 1.8.7 及以上版本，支持桌面端和移动端。
+
+### Changes
+
+- Fixed delayed bundle markers in the Files pane. Creating, deleting, or moving a file now updates the affected folders automatically. Bundles are also recognized when Obsidian fills in a row’s path after the folder is expanded.
+- Reduced refresh work during sync and bulk imports in large vaults. The plugin checks rendered folders on demand and caches the results. Moving a file between folders clears the cache entries for the affected folders.
+
+Requires Obsidian 1.8.7 or later on desktop or mobile.
