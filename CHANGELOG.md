@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.1 · 2026-11-29
+
+### 更新日志
+
+- 手机上轻点封面即可打开操作面板，日常阅读时照片上的按钮会收起。没有封面的文档包会显示「＋ 添加封面」，可以从设备、文档包、仓库或维基共享资源选图。
+- 新增默认开启的「启用封面效果」。关闭后会隐藏封面、操作入口和自动添加选项，并中止正在下载的原图。重新开启即可恢复已有封面。「创建文档时自动添加网络封面」只控制新建文档包，关闭后仍可手动添加网络照片。
+- 网络封面按窗格宽度和屏幕像素密度加载预览，手机最高 1280 像素宽，桌面最高 1920 像素宽。已有网络封面也会使用预览图。
+- 点击「保存为本地封面」会下载原图并显示进度。同一篇笔记在多个窗格打开时只下载一次，失败后可以重试。
+
+适用于 Obsidian 1.8.7 及以上版本，支持桌面端和移动端。
+
+### Changes
+
+- Tap a cover on mobile to open its actions. The photo stays clear while reading. A bundle without a cover shows a single **＋ Add cover** button with device, bundle, vault and Wikimedia Commons image choices.
+- **Enable page covers** is on by default. Turning it off hides covers, their controls and the automatic-cover setting, and cancels active original downloads. Turning it back on restores existing covers. **Automatically add a network cover when creating a document** controls new bundles only. Manual photo selection is available whenever page covers are enabled.
+- Existing and new network covers load previews sized for the pane and screen density, up to 1280 pixels wide on mobile and 1920 on desktop.
+- **Save as local cover** downloads the original photo with progress feedback. All panes showing the same note share one download. Failed downloads can be retried.
+
+Requires Obsidian 1.8.7 or later on desktop or mobile.
+
 ## 1.2.0 · 2026-11-29
 
 ### 更新日志

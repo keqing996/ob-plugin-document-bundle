@@ -3,11 +3,17 @@ import { DEFAULT_SETTINGS, normalizeSettings } from "../src/settings";
 describe("settings", () => {
   it("defaults to only active settings", () => {
     expect(DEFAULT_SETTINGS).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: true,
       bundleBadgeMode: "icon"
     });
+  });
+
+  it("keeps existing covers enabled on upgrade and remembers the auto preference while disabled", () => {
+    expect(normalizeSettings({ autoNetworkCover: true })).toMatchObject({ enableCovers: true, autoNetworkCover: true });
+    expect(normalizeSettings({ enableCovers: false, autoNetworkCover: true })).toMatchObject({ enableCovers: false, autoNetworkCover: true });
   });
 
   it("requires an explicit boolean opt-in for network covers", () => {
@@ -25,6 +31,7 @@ describe("settings", () => {
       enhanceNativeFileExplorer: false,
       bundleBadgeMode: "bold"
     })).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: false,
@@ -40,6 +47,7 @@ describe("settings", () => {
       enhanceNativeFileExplorer: true,
       bundleBadgeMode: "none"
     })).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
@@ -49,12 +57,14 @@ describe("settings", () => {
 
   it("migrates old disabled paste or drop handling to disabled unified handling", () => {
     expect(normalizeSettings({ handlePastedAttachments: false })).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
       bundleBadgeMode: "icon"
     });
     expect(normalizeSettings({ handleDroppedAttachments: false })).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
@@ -68,6 +78,7 @@ describe("settings", () => {
 
   it("falls back to the default badge mode when a saved value is invalid", () => {
     expect(normalizeSettings({ bundleBadgeMode: "localized-badge" })).toEqual({
+      enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: true,

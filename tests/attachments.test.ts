@@ -312,6 +312,7 @@ function fakePlugin(
   } = {}
 ): DocumentsBundlePlugin {
   const settings: DocumentsBundleSettings = {
+    enableCovers: true,
     autoNetworkCover: false,
     handleBundleAttachments: overrides.handleBundleAttachments ?? true,
     enhanceNativeFileExplorer: true,

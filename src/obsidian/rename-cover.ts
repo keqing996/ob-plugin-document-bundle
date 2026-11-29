@@ -5,7 +5,7 @@ import type DocumentsBundlePlugin from "../main";
 import { BUNDLE_ASSETS_FOLDER_NAME } from "../settings";
 
 /** Follow file and subfolder renames inside the same bundle, even when the note is closed. */
-export async function syncRenamedCover(plugin: DocumentsBundlePlugin, entry: TAbstractFile, oldPath: string): Promise<void> {
+export async function syncRenamedCover(plugin: DocumentsBundlePlugin, entry: TAbstractFile, oldPath: string, signal: AbortSignal): Promise<void> {
   if (entry instanceof TFile && !isImageFilename(entry.name)) return;
   const { vault } = plugin.app;
   const newPath = entry.path;
@@ -17,6 +17,7 @@ export async function syncRenamedCover(plugin: DocumentsBundlePlugin, entry: TAb
     const before = oldPath.slice(assets.path.length + 1);
     const after = newPath.slice(assets.path.length + 1);
     await vault.process(note, text => {
+      if (signal.aborted) return text;
       const info = getFrontMatterInfo(text);
       if (!info.exists || !info.frontmatter.includes(COVER_PROPERTY)) return text;
       const fields = parseYaml(info.frontmatter) as Record<string, unknown> | null;

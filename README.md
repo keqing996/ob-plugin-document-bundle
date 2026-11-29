@@ -65,7 +65,7 @@ Project Brief/
 
 ### Add a local cover
 
-Click **Add local cover** above the bundle title in Live Preview or Reading view.
+In Live Preview or Reading view, click **Add local cover** on desktop. On mobile, tap **＋ Add cover** to choose a device image, a bundle image, a vault image or a random network photo.
 
 - If the bundle has no images, the device file picker opens directly. The chosen image is saved in `assets/`.
 - If the bundle already has images, choose a thumbnail to reuse a file from `assets/` or its subfolders. **Browse this device…** lets you add another image. Renaming the cover file or its subfolder in Obsidian updates the path in the note.
@@ -73,23 +73,23 @@ Click **Add local cover** above the bundle title in Live Preview or Reading view
 
 ![Select a bundle thumbnail, see the cover, and open the Change cover menu](images/add-local-cover.gif)
 
-Hover over a cover to see **Change cover** and **Remove cover**. On touchscreens the controls appear on the photo. Removing a cover keeps the local image file. Covers span the pane and use 30% of the viewport height, up to 280 px. If `bundle-cover` is the only property, the in-page Properties section is hidden. Use **Add file property** in the command palette to add another field.
+Hover over a cover to see **Change cover** and **Remove cover**. On mobile, tap the photo or choose **Edit cover** from the page’s **···** menu to open the action sheet. Removing a cover keeps the local image file. Covers span the pane and use 30% of the viewport height, up to 280 px. If `bundle-cover` is the only property, the in-page Properties section is hidden. Use **Add file property** in the command palette to add another field.
 
 ### Automatically add a network cover
 
-Enable **Settings → Documents Bundle → Automatically add a network photo cover**, then choose **New bundle document here** from a folder menu. The note opens immediately while the plugin searches Wikimedia Commons for a random, landscape-format CC0 nature photo. The note stores the photo’s URL and keeps it when reopened or renamed.
+Enable **Settings → Documents Bundle → Automatically add a network cover when creating a document**, then choose **New bundle document here** from a folder menu. The note opens immediately while the plugin searches Wikimedia Commons for a random, landscape-format CC0 nature photo. The note stores the original URL and keeps it when reopened or renamed. The preview fits the pane and screen density, up to 1280 pixels wide on mobile and 1920 on desktop.
 
 ![Enable network covers and create Trail Journal with a full-width photo](images/automatic-network-cover.gif)
 
-For an existing bundle, click **Add network cover** above the title or use **Change cover → Use another random network photo** to switch photos. Both actions are available while the setting is on. Each search excludes only the current photo, so an earlier photo can appear again. The current cover stays visible until the new photo has loaded. Adding or changing a network cover times out after 30 seconds and can be retried. A failed replacement keeps the original cover.
+For an existing bundle, click **Add network cover** above the title or use **Change cover → Use another random network photo** to switch photos. Manual selection is available whenever page covers are enabled. On mobile, tap **Add cover** or tap the photo and choose **Random network photo**. Each search excludes only the current photo, so an earlier photo can appear again. The current cover stays visible until the new photo has loaded. Adding or changing a network cover times out after 30 seconds and can be retried. A failed replacement keeps the original cover.
 
 ### Save a network cover for offline use
 
-Hover over the photo and click **Save as local cover**. The plugin downloads the same image to the bundle’s `assets/` folder and replaces the URL in `bundle-cover` with a relative path such as `./assets/cover.jpg`. The cover then travels with the bundle and opens offline.
+Hover over the photo on desktop or tap it on mobile, then choose **Save as local cover**. The plugin downloads the original photo at full resolution. It shows download progress and disables saving across all panes for that bundle until it finishes. It writes the original to the bundle’s `assets/` folder and replaces the URL in `bundle-cover` with a relative path such as `./assets/cover.jpg`. The cover then travels with the bundle and opens offline.
 
 ![Save the displayed network photo and see its local path in Source mode](images/save-network-cover-locally.gif)
 
-Random selection queries `commons.wikimedia.org`. Displaying or saving a photo loads it from `upload.wikimedia.org`. The source link opens the Commons file page with the creator and license. If the selected image fails to load, click **Retry** when the connection returns to load the same photo.
+Random selection queries `commons.wikimedia.org`. Previews usually load from `thumb.wikimedia.org`. Saving the original uses `upload.wikimedia.org`. The source link opens the Commons file page with the creator and license. If the selected image fails to load, click **Retry** when the connection returns to load the same photo.
 
 ### Convert an Existing Note
 
@@ -126,7 +126,8 @@ Review the source and destination paths before confirming. The plugin moves the 
 
 ## Settings
 
-- **Automatically add a network photo cover** is off by default. It enables random covers for new bundles and the network photo actions on existing bundles. Turning it off keeps the covers already selected.
+- **Enable page covers** is on by default. Turning it off hides existing covers, removes cover actions and skips cover selection on creation. Turning it back on restores existing covers and the saved automatic-cover preference.
+- **Automatically add a network cover when creating a document** appears when page covers are enabled and is off by default. It enables random covers for new bundles. You can manually add or change a network cover with either setting.
 - **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder.
 - **Enhance native File Explorer** marks bundle folders, hides bundle internals visually, and opens the main document when the bundle title is clicked.
 - **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge. The example next to the dropdown updates as you choose a style.

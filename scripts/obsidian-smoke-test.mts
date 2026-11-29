@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
@@ -43,17 +46,40 @@ try {
     await client.send("Network.setCacheDisabled", { cacheDisabled: true });
     // Serve a real two-pixel JPEG or a missing photo without contacting Wikimedia.
     const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwC8AAWj/9k=";
+    const originalRequests: string[] = [];
+    // A loopback HTTP response exercises the webview's real CORS headers, progress events and abort.
+    // Give the original a valid JPEG comment segment and enough bytes to stream before completion.
+    const photo = Buffer.from(jpeg, "base64");
+    const photoBytes = Buffer.concat([photo.subarray(0, 2), Buffer.from([0xff, 0xfe, 0x80, 0x02]), Buffer.alloc(32768), photo.subarray(2)]);
+    const split = Math.floor(photoBytes.length / 2);
+    let canceled = false;
+    const originals = createServer((request, response) => {
+      response.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": photoBytes.length, "Access-Control-Allow-Origin": "*" });
+      response.write(photoBytes.subarray(0, split));
+      if (request.url === "/Cancel-ready.jpg") response.on("close", () => { canceled = true; });
+      else setTimeout(() => response.end(photoBytes.subarray(split)), 800);
+    });
+    originals.listen(0, "127.0.0.1");
+    await once(originals, "listening");
+    originals.unref();
+    const fixture = "http://127.0.0.1:" + (originals.address() as AddressInfo).port;
     client.ws.addEventListener("message", event => {
       const { method, params } = JSON.parse(String(event.data));
       if (method !== "Fetch.requestPaused") return;
-      const valid = params.request.url.endsWith("-ready.jpg");
+      const url: string = params.request.url;
+      if (url.startsWith("https://upload.wikimedia.org/")) {
+        originalRequests.push(url);
+        void client.send("Fetch.continueRequest", { requestId: params.requestId, url: fixture + "/" + url.split("/").pop() });
+        return;
+      }
+      const valid = url.endsWith("-ready.jpg");
       void client.send("Fetch.fulfillRequest", {
         requestId: params.requestId, responseCode: valid ? 200 : 404,
-        responseHeaders: [{ name: "Content-Type", value: valid ? "image/jpeg" : "text/plain" }],
+        responseHeaders: [{ name: "Content-Type", value: valid ? "image/jpeg" : "text/plain" }, { name: "Access-Control-Allow-Origin", value: "*" }],
         body: valid ? jpeg : ""
       });
     });
-    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://upload.wikimedia.org/*" }] });
+    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://upload.wikimedia.org/*" }, { urlPattern: "https://thumb.wikimedia.org/*" }] });
     const covers = await verifyCovers(client);
     for (const [height, expected] of [[800, 240], [1000, 280]]) {
       await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height, deviceScaleFactor: 1, mobile: false });
@@ -63,7 +89,15 @@ try {
         `Expected ${expected}px covers at viewport height ${height}, got ${heights}.`);
     }
     await client.send("Emulation.clearDeviceMetricsOverride");
-    console.log(JSON.stringify({ ...result, bundleRenames, covers }, null, 2));
+    assert(originalRequests.length === 0, "Viewing, resizing and replacing covers must only request previews");
+    await verifySavingAndDisablingCovers(client, photoBytes.toString("base64"));
+    assert(originalRequests.filter(url => url.endsWith("/Save-ready.jpg")).length === 1, "Expected a single original GET across panes");
+    await verifyMobileCovers(client);
+    assert(originalRequests.filter(url => url.endsWith("/Cancel-ready.jpg")).length === 1, "Opening the mobile sheet duplicated a download");
+    await sleep(100);
+    originals.close();
+    assert(canceled, "Turning off covers did not abort the original HTTP transfer");
+    console.log(JSON.stringify({ ...result, bundleRenames, covers, mobileCovers: true, originalSaveAndCancel: true }, null, 2));
   } finally {
     client.ws.close();
   }
@@ -97,7 +131,9 @@ async function launchObsidian(): Promise<void> {
   const args = [
     `--user-data-dir=${userDataDir}`,
     `--remote-debugging-port=${port}`,
-    "--disable-gpu"
+    "--disable-gpu",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding"
   ];
 
   if (obsidianExecutable && existsSync(obsidianExecutable)) {
@@ -667,6 +703,12 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     };
     const cover = leaf => leaf.view.contentEl.querySelector('.documents-bundle-cover');
     const button = (leaf, key) => [...(cover(leaf)?.querySelectorAll('button') ?? [])].find(b => b.textContent === plugin.t(key));
+    const preview = (leaf, original) => {
+      const src = cover(leaf)?.querySelector('img')?.src ?? '';
+      const name = original.split('/').pop();
+      return src.startsWith('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/' + name + '/') &&
+        [500, 960, 1280, 1920].some(width => src.endsWith('/' + width + 'px-' + name));
+    };
     const value = file => metadataCache.getFileCache(file)?.frontmatter?.['bundle-cover'];
     // Replace only the HTTP transport so the complete selection and writing paths run offline.
     let searches = 0;
@@ -788,7 +830,7 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     const onlyCoverHidden = leaf => properties(leaf)?.querySelector('[data-property-key="bundle-cover"]') &&
       getComputedStyle(properties(leaf)).display === 'none';
     await wait(() => onlyCoverHidden(second), 'Cover-only Properties were visible in Live Preview');
-    check(cover(second).querySelector('img').src === url && cover(first).querySelector('img').src !== url, 'Split views mixed covers');
+    check(preview(second, url) && !preview(first, url), 'Split views mixed covers');
     check(vault.getFolderByPath(network.parent.path + '/assets').children.length === 0, 'Network image was copied into the vault');
     await changeMode(second, 'source');
     const editor = second.view.editor;
@@ -797,7 +839,7 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     check((await vault.read(network)).includes('Offline field notes'), 'A blocked image prevented editing');
     toggle(false);
     await changeMode(second, 'preview');
-    await wait(() => cover(second)?.querySelector('img')?.src === url, 'Mode switch or opt-out replaced existing cover');
+    await wait(() => preview(second, url), 'Mode switch or opt-out replaced existing cover');
     await wait(() => onlyCoverHidden(second) && bannerFits(second), 'Cover-only Properties or width incorrect in Reading view');
     await app.fileManager.processFrontMatter(network, fm => { fm.tags = ['travel']; });
     await wait(() => properties(second)?.getBoundingClientRect().height > 0 &&
@@ -807,13 +849,13 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     check(value(network) === url, 'Hiding Properties changed the saved cover URL');
     check([...cover(second).querySelectorAll('button')].some(b => b.textContent === plugin.t('cover.saveLocal')), 'Existing remote cover could not be saved locally after opt-out');
     const img = cover(second).querySelector('img');
-    await wait(() => !cover(second).querySelector('[role=status]').hidden, 'Blocked photo had no offline status');
+    await wait(() => cover(second).classList.contains('cover-failed') && !cover(second).querySelector('[role=status]').hidden, 'Blocked photo had no offline status');
     [...cover(second).querySelectorAll('button')].find(b => b.textContent === plugin.t('cover.retry')).click();
-    check(cover(second).querySelector('img') !== img && cover(second).querySelector('img').src === url, 'Retry changed the photo');
+    check(cover(second).querySelector('img') !== img && preview(second, url), 'Retry changed the photo');
     await second.openFile(vault.getFileByPath('Standalone.md'));
     await wait(() => !cover(second), 'Cover leaked when reusing pane for normal note');
     await second.openFile(network);
-    await wait(() => cover(second)?.querySelector('img')?.src === url, 'Reopening randomized cover');
+    await wait(() => preview(second, url), 'Reopening randomized cover');
     check(searches === 1, 'Reopening or changing modes queried the photo library');
     toggle(true);
     const converted = await plugin.convertFileToBundle(await vault.create('Cover checks/Converted.md', 'Keep my text'));
@@ -829,14 +871,13 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     await changeMode(second, 'preview');
     const panes = [first, second];
     await wait(() => panes.every(leaf => button(leaf, 'cover.add')), 'Missing local action on existing note');
-    check(panes.every(leaf => !button(leaf, 'cover.addNetwork')), 'Disabled network action was present');
+    check(panes.every(leaf => button(leaf, 'cover.addNetwork')), 'Manual network action missing with automatic covers off');
     const before = await vault.read(manual);
     toggle(true);
     await wait(() => panes.every(leaf => button(leaf, 'cover.addNetwork') && button(leaf, 'cover.add')), 'Open headers did not reflect opt-in');
     check(await vault.read(manual) === before, 'Opt-in modified an existing note before a click');
     toggle(false);
-    await wait(() => panes.every(leaf => !button(leaf, 'cover.addNetwork') && button(leaf, 'cover.add')), 'Opt-out left a stale network action');
-    toggle(true);
+    check(panes.every(leaf => button(leaf, 'cover.addNetwork') && button(leaf, 'cover.add')), 'Turning off automatic covers hid manual actions');
     let lateFirstSearch, expireLookup;
     beforeResponse = () => new Promise(resolve => { lateFirstSearch = resolve; });
     const setTimer = window.setTimeout;
@@ -855,7 +896,7 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     beforeResponse = async () => {};
     button(second, 'cover.addNetwork').click();
     await wait(() => value(manual)?.startsWith('https://upload.wikimedia.org/') &&
-      panes.every(leaf => cover(leaf)?.querySelector('img')?.src === value(manual) && !button(leaf, 'cover.addNetwork')),
+      panes.every(leaf => preview(leaf, value(manual)) && !button(leaf, 'cover.addNetwork')),
       'Manual network cover did not appear in both panes');
     const chosen = value(manual);
     candidates = ['Late'];
@@ -868,21 +909,20 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     toggle(false);
     await second.openFile(vault.getFileByPath('Standalone.md'));
     await second.openFile(manual);
-    await wait(() => cover(second)?.querySelector('img')?.src === chosen, 'Manual network cover did not persist after reopening');
+    await wait(() => preview(second, chosen), 'Manual network cover did not persist after reopening');
     const menuItem = key => [...document.querySelectorAll('.menu-item')].find(item => item.textContent.trim() === plugin.t(key));
     const openChangeMenu = async () => {
       button(second, 'cover.change').click();
       await wait(() => menuItem('cover.chooseLocal'), 'Change cover menu did not open');
     };
     await openChangeMenu();
-    check(!menuItem('cover.shuffle'), 'Opted-out menu offered a network replacement');
+    check(menuItem('cover.shuffle'), 'Manual replacement missing with automatic covers off');
     menuItem('cover.chooseLocal').click();
     await wait(() => galleryTiles().length === 2, 'Change menu did not show bundle thumbnails');
     const galleryDevice = [...document.querySelectorAll('.documents-bundle-gallery-actions button')].find(b => b.textContent === plugin.t('cover.device'));
     cover(second).querySelector('input[type=file]').addEventListener('click', event => { event.preventDefault(); deviceClicks++; }, { once: true });
     galleryDevice.click();
     check(deviceClicks === 2 && value(manual) === chosen, 'Canceling device selection changed the cover');
-    toggle(true);
     await openChangeMenu();
     beforeResponse = async () => { throw Error('offline'); };
     menuItem('cover.shuffle').click();
@@ -989,6 +1029,188 @@ async function verifyCovers(client: DevToolsClient): Promise<unknown> {
     await second.openFile(manual);
     await wait(() => cover(second)?.querySelector('img')?.naturalWidth === 1, 'Renamed cover did not display after reopening');
     return { manual: manual.path, remote: network.path, readingAndLivePreview: true, testedOfflineFailure: true, manualNetworkCover: true };
+  })()`);
+}
+
+async function verifySavingAndDisablingCovers(client: DevToolsClient, original: string): Promise<void> {
+  await evaluate(client, `(async () => {
+    const plugin = app.plugins.plugins['documents-bundle'];
+    const { vault, workspace, metadataCache } = app;
+    const check = (ok, detail) => { if (!ok) throw Error(detail); };
+    const wait = async (fn, detail) => {
+      for (let i = 0; i < 120; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 50)); } throw Error(detail);
+    };
+    const url = 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Save-ready.jpg';
+    await vault.createFolder('Download example');
+    const note = await vault.create('Download example/Download example.md', '---\\nbundle-cover: ' + url + '\\n---\\nText');
+    const [a, b] = workspace.getLeavesOfType('markdown');
+    for (const leaf of [a, b]) await leaf.openFile(note);
+    const header = leaf => leaf.view.contentEl.querySelector('.documents-bundle-cover');
+    const save = leaf => header(leaf)?.querySelector('.documents-bundle-save-local');
+    const value = () => metadataCache.getFileCache(note)?.frontmatter?.['bundle-cover'];
+    await wait(() => save(a) && save(b), 'Missing save action in split panes');
+    save(a).click();
+    check(save(a).disabled && save(b).disabled && save(b).textContent === plugin.t('cover.downloading'), 'Saving did not lock both panes');
+    save(b).click();
+    await wait(() => save(a)?.disabled && save(a).textContent.includes('49%') && save(b)?.textContent === save(a).textContent, 'Split panes did not show byte progress');
+    await wait(() => value() === './assets/cover.jpg', 'Original was not saved');
+    const bytes = new Uint8Array(await vault.readBinary(vault.getFileByPath('Download example/assets/cover.jpg')));
+    check(btoa(String.fromCharCode(...bytes)) === ${JSON.stringify(original)}, 'Saved bytes differ from original response');
+    check(vault.getFolderByPath('Download example/assets').children.length === 1, 'Duplicate saved originals');
+
+    plugin.settings.autoNetworkCover = true;
+    await plugin.saveSettings();
+    let finish;
+    plugin.covers.queryCommons = () => new Promise(resolve => { finish = resolve; });
+    const selection = plugin.covers.setNetworkCover(note, value(), a.view, true);
+    const toggle = () => {
+      app.setting.open(); app.setting.openTabById('documents-bundle');
+      const el = app.setting.activeTab.containerEl;
+      const parent = [...el.querySelectorAll('.setting-item')].find(item => item.querySelector('.setting-item-name')?.textContent === plugin.t('settings.enableCovers.name'));
+      parent.querySelector('.checkbox-container').click();
+      check(el.querySelector('.documents-bundle-cover-source').closest('.setting-item').getClientRects().length === (plugin.settings.enableCovers ? 1 : 0), 'Incorrect auto setting visibility');
+      app.setting.close();
+    };
+    toggle();
+    check(!plugin.covers && !header(a) && !header(b), 'Master switch did not detach covers in all panes');
+    await plugin.createBundleAndRename('Cover checks');
+    const empty = workspace.getActiveFile();
+    check(!header(workspace.getLeaf(false)) && (await vault.read(empty)) === '', 'Disabled creation exposed cover controls or metadata');
+    toggle();
+    finish({query:{pages:[]}}); await selection;
+    await wait(() => document.querySelector('.documents-bundle-cover img'), 'Existing cover did not return');
+    check(value() === './assets/cover.jpg' && plugin.settings.autoNetworkCover && (await vault.read(empty)) === '', 'Toggling lost original or auto preference');
+    plugin.settings.autoNetworkCover = false;
+    await plugin.saveSettings();
+  })()`);
+}
+
+async function verifyMobileCovers(client: DevToolsClient): Promise<void> {
+  await client.send("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 1, mobile: true });
+  await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await evaluate(client, "setTimeout(() => app.emulateMobile(true), 0); true");
+  await sleep(1200);
+  await waitForPluginLoad(client);
+  await client.send("Page.bringToFront");
+  await evaluate(client, "new Promise(resolve => app.workspace.onLayoutReady(resolve))");
+
+  const point = await evaluate(client, `(async () => {
+    const plugin = app.plugins.plugins['documents-bundle'], t = k => plugin.t(k);
+    const { workspace, vault } = app;
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    const wait = async (fn, label) => {
+      for (let i = 0; i < 120; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 50)); }
+      throw Error(label);
+    };
+    check(document.body.classList.contains('is-mobile'), 'Obsidian mobile layout was not enabled');
+    plugin.settings.autoNetworkCover = false;
+    let queries = 0;
+    const url = 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Mobile-ready.jpg';
+    plugin.covers.queryCommons = async () => {
+      queries++; return {query:{pages:[{imageinfo:[{url, width:3000, height:1800, size:1000000, mime:'image/jpeg',
+        extmetadata:{LicenseShortName:{value:'CC0'}}}]}]}};
+    };
+    await vault.createFolder('Mobile example/assets');
+    const note = await vault.create('Mobile example/Mobile example.md', 'A long paragraph for scrolling.\\n\\n'.repeat(140));
+    const leaf = workspace.getLeaf(false);
+    await leaf.openFile(note);
+    const st = leaf.getViewState();
+    await leaf.setViewState({...st, state:{...st.state,mode:'preview'}});
+    const header = () => leaf.view.contentEl.querySelector('.documents-bundle-cover');
+    const visibleButtons = () => [...header().querySelectorAll('button')].filter(b => b.offsetHeight && getComputedStyle(b).visibility !== 'hidden');
+    const sheet = () => document.querySelector('.documents-bundle-sheet');
+    const row = key => [...sheet().querySelectorAll('.documents-bundle-sheet-row')].find(b => b.textContent.startsWith(t(key)));
+    await wait(() => header()?.querySelector('.documents-bundle-add-cover'), 'No mobile add cover control');
+    const add = header().querySelector('.documents-bundle-add-cover');
+    check(visibleButtons().length === 1 && add.offsetHeight >= 44, 'Empty mobile header should have one tappable button');
+    add.click();
+    await wait(sheet, 'Add cover sheet did not open');
+    check(!row('cover.gallery') && row('cover.device') && row('cover.import') && row('cover.random')?.textContent.includes('Wikimedia Commons') &&
+      !row('cover.remove') && !row('cover.saveLocal') && queries === 0, 'Incorrect empty sheet actions or unsolicited search');
+    row('cover.random').click();
+    await wait(() => header()?.querySelector('img')?.naturalWidth === 2, 'Manual mobile search failed with the setting disabled');
+    check(queries === 1 && visibleButtons().length === 1 && visibleButtons()[0].matches('.documents-bundle-cover-tap') &&
+      !header().querySelector('a'), 'Persistent mobile toolbar or source link covered the image');
+    const menuItem = () => [...document.querySelectorAll('.menu-item')].find(item => item.textContent.trim() === t('cover.edit'));
+    leaf.view.moreOptionsButtonEl.click();
+    await wait(menuItem, 'Missing edit cover in the page menu');
+    menuItem().click();
+    await wait(sheet, 'Page menu did not open the cover sheet');
+    check(row('cover.saveLocal') && row('cover.source')?.href.endsWith('/File:Mobile-ready.jpg') && row('cover.remove'), 'Missing remote-cover actions');
+    await wait(() => Math.abs(sheet().getBoundingClientRect().bottom - window.innerHeight) < 3, 'Cover sheet did not open at the bottom');
+    sheet().querySelector('.modal-close-button, .modal-header-button').click();
+    await wait(() => !sheet(), 'Sheet did not close');
+    const r = header().querySelector('.documents-bundle-cover-tap').getBoundingClientRect();
+    return {x: r.left + r.width/2, y: r.top + r.height*0.8};
+  })()`);
+  const touch = (type: string, dy: number) => client.send("Input.dispatchTouchEvent", {
+    type, touchPoints: type === "touchEnd" ? [] : [{ x: point.x, y: point.y + dy }]
+  });
+  await touch("touchStart", 0);
+  for (const dy of [-14, -32, -56, -81, -108]) { await touch("touchMove", dy); await sleep(45); }
+  await touch("touchEnd", -108);
+  await sleep(280);
+  assert(await evaluate(client, `(() => {
+    const el=app.workspace.getLeaf(false).view.contentEl.querySelector('.markdown-preview-view');
+    const passed=el.scrollTop>0 && !document.querySelector('.documents-bundle-sheet');
+    el.scrollTop=0; return passed;
+  })()`), "Swiping on a cover should scroll the note without opening a sheet");
+  await sleep(150);
+  await touch("touchStart", 0);
+  await touch("touchEnd", 0);
+  await sleep(250);
+  await evaluate(client, `(async () => {
+    const p=app.plugins.plugins['documents-bundle'], leaf=app.workspace.getLeaf(false), note=leaf.view.file;
+    const header=()=>leaf.view.contentEl.querySelector('.documents-bundle-touch');
+    const sheet=()=>document.querySelector('.documents-bundle-sheet');
+    const row=key=>[...sheet().querySelectorAll('.documents-bundle-sheet-row')].find(b=>b.textContent===p.t(key));
+    const wait=async(fn,msg)=>{for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error(msg);};
+    if (!sheet()) throw Error('Tapping the photo did not open the sheet');
+    const input=sheet().querySelector('input[type=file]');
+    let deviceClicked=false;
+    input.addEventListener('click', e=>{ e.preventDefault(); deviceClicked=true; }, {once:true});
+    row('cover.device').click();
+    if (!deviceClicked) throw Error('The device action did not open the file picker');
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='), c=>c.charCodeAt(0));
+    const transfer=new DataTransfer(); transfer.items.add(new File([bytes],'Phone.png',{type:'image/png'}));
+    input.files=transfer.files; input.dispatchEvent(new Event('change'));
+    await wait(()=>!sheet() && header().querySelector('img')?.naturalWidth===1,'Phone import did not finish and dismiss the sheet');
+    header().querySelector('.documents-bundle-cover-tap').click();
+    await wait(sheet,'Local sheet did not reopen');
+    if (row('cover.source') || row('cover.saveLocal') || !row('cover.gallery')) throw Error('Incorrect local-cover actions');
+    row('cover.gallery').click();
+    await wait(()=>!sheet() && document.querySelector('.documents-bundle-gallery-tile'),'Bundle gallery did not open');
+    document.querySelector('.documents-bundle-gallery-tile').click();
+    await app.fileManager.processFrontMatter(note,fm=>{fm['bundle-cover']='https://upload.wikimedia.org/wikipedia/commons/a/ab/Missing.jpg';});
+    await wait(()=>header().classList.contains('cover-failed'),'Missing cover had no error state');
+    const retry=header().querySelector('.documents-bundle-cover-actions button');
+    if (!retry.offsetHeight || retry.textContent!==p.t('cover.retry')) throw Error('Missing direct retry');
+    header().querySelector('.documents-bundle-cover-tap').click(); await wait(sheet,'Failed cover could not be edited');
+    row('cover.remove').click();
+    await wait(()=>header().querySelector('.documents-bundle-add-cover'),'Cover removal did not restore add button');
+    if (!app.vault.getFileByPath('Mobile example/assets/Phone.png')) throw Error('Removing mobile cover deleted the source file');
+    const state=leaf.getViewState(); await leaf.setViewState({...state,state:{...state.state,mode:'source',source:false}});
+    await wait(()=>!sheet() && leaf.view.contentEl.querySelector('.is-live-preview .documents-bundle-add-cover'), 'No add button in mobile Live Preview');
+    header().querySelector('.documents-bundle-add-cover').click();
+    await wait(()=>sheet() && row('cover.gallery'),'No sources in mobile Live Preview');
+    const url = 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Cancel-ready.jpg';
+    await app.fileManager.processFrontMatter(note, fm=>{fm['bundle-cover']=url;});
+    await wait(()=>!sheet() && header()?.querySelector('img')?.naturalWidth===2,'Preview did not load');
+    header().querySelector('.documents-bundle-cover-tap').click();
+    row('cover.saveLocal').click();
+    await wait(()=>sheet()?.querySelector('button.is-separated:disabled')?.textContent.includes('%'),'Mobile saving did not show byte progress');
+    sheet().querySelector('.modal-close-button, .modal-header-button').click();
+    await wait(()=>!sheet(), 'Saving prevented closing the sheet');
+    header().querySelector('.documents-bundle-cover-tap').click();
+    await wait(()=>sheet()?.querySelector('button.is-separated:disabled')?.textContent.includes('%'),'Missing mobile download progress or duplicate download allowed');
+    p.settings.enableCovers=false;
+    await p.saveSettings();
+    await wait(()=>!sheet() && !header(),'Master switch left mobile controls visible');
+    leaf.view.moreOptionsButtonEl.click();
+    await wait(()=>document.querySelector('.menu-item'),'Page menu missing');
+    if ([...document.querySelectorAll('.menu-item')].some(el=>[p.t('cover.edit'),p.t('cover.addCover')].includes(el.textContent.trim()))) throw Error('Disabled mobile cover action in menu');
+    if (app.metadataCache.getFileCache(note)?.frontmatter?.['bundle-cover']!==url ||
+      app.vault.getFolderByPath('Mobile example/assets').children.length!==1) throw Error('Canceled download changed the note or assets');
   })()`);
 }
 

@@ -51,3 +51,28 @@ export async function randomCommonsCover(
   }
   throw new Error("No matching Commons photo");
 }
+
+// Commons serves these thumbnail widths directly from its image CDN.
+export function coverPreviewWidth(paneWidth: number, pixelRatio: number, mobile: boolean): number {
+  const pixels = Math.min(paneWidth * pixelRatio, mobile ? 1280 : 1920);
+  return [500, 960, 1280, 1920].find(width => width >= pixels) ?? 1920;
+}
+
+const originals = "https://upload.wikimedia.org/wikipedia/commons/";
+const thumbnails = "https://thumb.wikimedia.org/wikipedia/commons/thumb/";
+
+export function commonsOriginalUrl(value: string): string {
+  const url = value.split(/[?#]/, 1)[0];
+  // Also accept a Commons thumbnail pasted into the property in an older note.
+  const thumbnail = url.slice(originals.length).match(/^thumb\/([0-9a-f]\/[0-9a-f]{2}\/[^/]+)\/[^/]+$/i);
+  return thumbnail ? originals + thumbnail[1] : url;
+}
+
+export function commonsPreviewUrl(value: string, width: number): string {
+  const path = new URL(commonsOriginalUrl(value)).pathname;
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  const photo = path.match(/^\/wikipedia\/commons\/([0-9a-f]\/[0-9a-f]{2}\/[^/]+\.jpe?g)$/i);
+  // Let Commons resolve special thumbnail names (long titles and other media formats).
+  if (photo && file.length <= 160) return thumbnails + photo[1] + "/" + width + "px-" + file;
+  return "https://commons.wikimedia.org/wiki/Special:Redirect/file/" + file + "?width=" + width;
+}

@@ -1,5 +1,7 @@
 import { loadNetworkCover } from "../src/obsidian/cover-replacement";
 
+const signal = new AbortController().signal;
+const preview = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Lake.jpg/1280px-Lake.jpg";
 const url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Lake.jpg";
 
 function deferred<T>() {
@@ -10,7 +12,7 @@ function deferred<T>() {
 
 function imageFixture(decode: () => Promise<void>) {
   const image = { src: "", referrerPolicy: "", decode: vi.fn(decode), removeAttribute: vi.fn(() => { image.src = ""; }) };
-  return { image, load: (selection = Promise.resolve(url)) => loadNetworkCover(selection, image as unknown as HTMLImageElement) };
+  return { image, load: (selection = Promise.resolve(url)) => loadNetworkCover(selection, image as unknown as HTMLImageElement, 1280, signal) };
 }
 
 beforeEach(() => {
@@ -28,13 +30,13 @@ it("returns the chosen URL only once the same image element is ready to display"
   const ready = vi.fn();
   const result = load().then(ready);
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(image.src).toBe(url);
+  expect(image.src).toBe(preview);
   expect(image.referrerPolicy).toBe("no-referrer");
   expect(ready).not.toHaveBeenCalled();
   decoding.resolve();
   await result;
   expect(ready).toHaveBeenCalledWith(url);
-  expect(image.src).toBe(url);
+  expect(image.src).toBe(preview);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -47,10 +49,10 @@ it("discards a broken photo", async () => {
 
 it("times out the first lookup on a coverless note and lets a retry finish independently", async () => {
   const slow = deferred<string>();
-  const rejected = expect(loadNetworkCover(slow.promise)).rejects.toThrow("timed out");
+  const rejected = expect(loadNetworkCover(slow.promise, null, 1280, signal)).rejects.toThrow("timed out");
   await vi.advanceTimersByTimeAsync(30_000);
   await rejected;
-  await expect(loadNetworkCover(Promise.resolve(url))).resolves.toBe(url);
+  await expect(loadNetworkCover(Promise.resolve(url), null, 1280, signal)).resolves.toBe(url);
   slow.resolve("late result");
   expect(vi.getTimerCount()).toBe(0);
 });

@@ -1,12 +1,13 @@
-import { requestUrl, type MarkdownView, type TFile } from "obsidian";
+import type { MarkdownView, TFile } from "obsidian";
 import type DocumentsBundlePlugin from "../src/main";
 import { COVER_PROPERTY } from "../src/core/cover";
 import { localizeNetworkCover } from "../src/obsidian/localize-cover";
 
-vi.mock("obsidian", () => ({ requestUrl: vi.fn() }));
+import { downloadOriginal } from "../src/obsidian/cover-download";
+vi.mock("../src/obsidian/cover-download", () => ({ downloadOriginal: vi.fn() }));
 const url = "https://upload.wikimedia.org/wikipedia/commons/9/98/Sunset_In_The_Dolomites_%28184317415%29.jpeg";
 const bytes = Uint8Array.of(255, 216, 255, 217).buffer;
-const response = { status: 200, arrayBuffer: bytes, headers: { "Content-Type": "image/jpeg" }, text: "", json: {} };
+const response = { bytes, type: "image/jpeg" };
 const decode = vi.fn(async () => {});
 
 function fixture() {
@@ -30,11 +31,13 @@ function fixture() {
   } as unknown as DocumentsBundlePlugin;
   const save = vi.fn();
   const view = { file: note, getMode: () => "source", save } as unknown as MarkdownView;
-  return { fields, files, createBinary, processFrontMatter, save, run: (isCurrent = () => true) => localizeNetworkCover(plugin, view, note, url, () => isCurrent) };
+  const saving = vi.fn();
+  return { fields, files, createBinary, processFrontMatter, save, saving, run: (isCurrent = () => true) =>
+    localizeNetworkCover(plugin, view, note, url, isCurrent, new AbortController().signal, vi.fn(), saving) };
 }
 
 beforeEach(() => {
-  vi.mocked(requestUrl).mockReset().mockResolvedValue(response);
+  vi.mocked(downloadOriginal).mockReset().mockResolvedValue(response);
   decode.mockClear();
   vi.stubGlobal("Image", class { decode = decode; });
 });
@@ -43,20 +46,20 @@ afterEach(() => vi.unstubAllGlobals());
 it("keeps original image bytes, avoids collisions, and only changes the cover field", async () => {
   const f = fixture();
   expect(await f.run()).toBe(true);
-  expect(requestUrl).toHaveBeenCalledWith(url);
+  expect(downloadOriginal).toHaveBeenCalledWith(url, expect.any(AbortSignal), expect.any(Function));
+  expect(f.saving).toHaveBeenCalledOnce();
   expect(f.fields).toEqual({ author: "River", [COVER_PROPERTY]: "./assets/cover-1.jpg" });
   expect(f.files.get("Note/assets/cover-1.jpg")).toBe(bytes);
   expect(f.files.get("Note/assets/cover.jpg")?.byteLength).toBe(1);
   expect(f.save).toHaveBeenCalled();
 });
 
-it("downloads once for simultaneous clicks and does not replace a newer cover", async () => {
+it("does not replace a newer cover during a download", async () => {
   const f = fixture();
   const first = f.run();
   f.fields[COVER_PROPERTY] = "./assets/new.jpg";
-  expect(await f.run()).toBe(false);
   expect(await first).toBe(false);
-  expect(requestUrl).toHaveBeenCalledTimes(1);
+  expect(downloadOriginal).toHaveBeenCalledTimes(1);
   expect(f.fields[COVER_PROPERTY]).toBe("./assets/new.jpg");
   expect(f.files.size).toBe(1);
 });
@@ -73,7 +76,7 @@ it("honors a newer selection even before it changes the frontmatter", async () =
 
 it("retains the URL after a network failure and permits a retry", async () => {
   const f = fixture();
-  vi.mocked(requestUrl).mockRejectedValueOnce(Error("offline"));
+  vi.mocked(downloadOriginal).mockRejectedValueOnce(Error("offline"));
   await expect(f.run()).rejects.toThrow("offline");
   expect(f.fields[COVER_PROPERTY]).toBe(url);
   expect(f.createBinary).not.toHaveBeenCalled();

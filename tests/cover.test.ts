@@ -1,5 +1,5 @@
 import { COVER_PROPERTY, localCoverPath } from "../src/core/cover";
-import { randomCommonsCover, type CommonsResult } from "../src/core/commons-photos";
+import { commonsOriginalUrl, commonsPreviewUrl, coverPreviewWidth, randomCommonsCover, type CommonsResult } from "../src/core/commons-photos";
 import { createBundleDocument, copyBundle, moveBundle } from "../src/core/operations";
 import { getBundleInfoFromFolderPath } from "../src/core/bundle";
 import { MemoryBundleFileSystem } from "./memory-fs";
@@ -74,5 +74,24 @@ describe("live Wikimedia Commons covers", () => {
       await expect(randomCommonsCover("", query)).rejects.toThrow();
       expect(query).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("Commons display sizes", () => {
+  it("selects a CDN size for the pane and caps high-density mobile and desktop displays", () => {
+    expect(coverPreviewWidth(450, 1, false)).toBe(500);
+    expect(coverPreviewWidth(450, 2, false)).toBe(960);
+    expect(coverPreviewWidth(393, 3, true)).toBe(1280);
+    expect(coverPreviewWidth(1024, 3, true)).toBe(1280);
+    expect(coverPreviewWidth(3840, 2, false)).toBe(1920);
+  });
+  it("renders saved originals as previews without changing the filename encoding or requesting metadata", () => {
+    const file = "Lake_%282%29%25.jpeg";
+    const original = base + file;
+    const prefix = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/" + file + "/";
+    expect(commonsPreviewUrl(original + "?utm_source=commons", 960)).toBe(prefix + "960px-" + file);
+    expect(commonsOriginalUrl(prefix.replace("thumb.wikimedia", "upload.wikimedia") + "500px-" + file)).toBe(original);
+    const long = "a".repeat(180) + ".jpg";
+    expect(commonsPreviewUrl(base + long, 1280)).toBe("https://commons.wikimedia.org/wiki/Special:Redirect/file/" + long + "?width=1280");
   });
 });

@@ -20,6 +20,14 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
       .setName(this.plugin.t("settings.bundleStructure.name"))
       .setDesc(this.plugin.t("settings.bundleStructure.desc"));
 
+    new Setting(containerEl)
+      .setName(this.plugin.t("settings.enableCovers.name"))
+      .setDesc(this.plugin.t("settings.enableCovers.desc"))
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.enableCovers).onChange(async enabled => {
+        this.plugin.settings.enableCovers = enabled;
+        covers.settingEl.toggle(enabled);
+        await this.plugin.saveSettings();
+      }));
     const covers = new Setting(containerEl)
       .setName(this.plugin.t("settings.autoNetworkCover.name"))
       .setDesc(this.plugin.t("settings.autoNetworkCover.desc"));
@@ -33,6 +41,7 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
       source.hidden = !value;
       await this.plugin.saveSettings();
     }));
+    covers.settingEl.toggle(this.plugin.settings.enableCovers);
 
     new Setting(containerEl)
       .setName(this.plugin.t("settings.handleBundleAttachments.name"))

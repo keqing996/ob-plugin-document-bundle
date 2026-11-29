@@ -4,6 +4,7 @@ export const BUNDLE_ASSETS_FOLDER_NAME = "assets";
 export const DEFAULT_BUNDLE_BADGE_MODE: BundleBadgeMode = "icon";
 
 export const DEFAULT_SETTINGS: DocumentsBundleSettings = {
+  enableCovers: true,
   autoNetworkCover: false,
   handleBundleAttachments: true,
   enhanceNativeFileExplorer: true,
@@ -16,6 +17,7 @@ export function normalizeSettings(savedSettings: unknown): DocumentsBundleSettin
   const legacyDropped = data.handleDroppedAttachments;
 
   return {
+    enableCovers: data.enableCovers !== false,
     autoNetworkCover: data.autoNetworkCover === true,
     handleBundleAttachments: typeof data.handleBundleAttachments === "boolean"
       ? data.handleBundleAttachments

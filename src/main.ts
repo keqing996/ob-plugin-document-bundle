@@ -30,7 +30,7 @@ declare const require: (moduleName: "electron") => ElectronShellModule;
 
 export default class DocumentsBundlePlugin extends Plugin {
   settings: DocumentsBundleSettings = DEFAULT_SETTINGS;
-  private readonly covers = new BundleCovers(this);
+  private covers?: BundleCovers;
   private fs!: ObsidianBundleFileSystem;
   private bundleRename?: BundleRename;
   private readonly nativeFileExplorers = new Map<Document, NativeFileExplorerPatch>();
@@ -105,7 +105,7 @@ export default class DocumentsBundlePlugin extends Plugin {
       }
     });
 
-    this.addChild(this.covers);
+    this.syncCovers();
     this.addSettingTab(new DocumentsBundleSettingTab(this.app, this));
 
     this.syncNativeFileExplorers();
@@ -177,8 +177,17 @@ export default class DocumentsBundlePlugin extends Plugin {
     this.nativeFileExplorers.clear();
   }
 
+  private syncCovers(): void {
+    if (this.settings.enableCovers && !this.covers) {
+      this.covers = this.addChild(new BundleCovers(this));
+    } else if (!this.settings.enableCovers && this.covers) {
+      this.removeChild(this.covers);
+      this.covers = undefined;
+    }
+  }
+
   async saveSettings(): Promise<void> {
-    this.covers.refresh();
+    this.syncCovers();
     this.syncNativeFileExplorers();
     await this.saveData(this.settings);
   }
@@ -198,7 +207,7 @@ export default class DocumentsBundlePlugin extends Plugin {
       if (file instanceof TFile) {
         const leaf = this.app.workspace.getLeaf(false);
         await leaf.openFile(file);
-        void this.covers.setNetworkCover(file, "", leaf.view instanceof MarkdownView ? leaf.view : undefined);
+        void this.covers?.setNetworkCover(file, "", leaf.view instanceof MarkdownView ? leaf.view : undefined);
       }
 
       this.refreshNativeFileExplorerPatch();
