@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0 · 2026-11-29
+
+### 更新日志
+
+- 无图片的文档包可直接从设备选封面，已有图片的包可从缩略图中选择。「从仓库导入…」支持复制其他笔记的图片，「更换封面」支持在开启网络封面时随机换图。
+- 新增默认关闭的「自动添加网络图片封面」。新建文档包或换图时会实时从维基共享资源随机选择一张横向 CC0 风景照片，换图时只排除当前封面。
+- 已有文档包可以从页头添加网络封面。封面紧贴路径栏，铺满窗格，高度为窗口可视高度的 30%，最高 280 像素。
+- 网络封面可以一键保存为本地封面，离线也能显示同一张照片。
+- 仅有封面属性时，页内自动隐藏笔记属性区。
+- 本地封面跟随包内文件和子目录改名。导入期间再次选择或移除封面，以最后一次操作为准。首次网络选图超过 30 秒后可重试。
+
+### Changes
+
+- Pick a device image directly for an empty bundle or reuse a bundle thumbnail. Import other vault images explicitly, and switch to another random photo from the change menu when network covers are enabled.
+- Opt in to a live Wikimedia Commons search for a random landscape-format CC0 nature photo when creating a bundle or changing the cover. Changing the cover excludes only the current photo.
+- Add a network cover to an existing bundle from its header. Covers span the pane below the path bar and use 30% of the viewport height, up to 280 px.
+- Save the current network photo as a local cover for offline use.
+- Hide in-page Properties when the cover is the only property.
+- Track local cover renames within the bundle, respect newer selections during imports, and allow retrying an initial network search after 30 seconds.
+
 ## 1.1.8 · 2026-11-29
 
 ### 更新日志

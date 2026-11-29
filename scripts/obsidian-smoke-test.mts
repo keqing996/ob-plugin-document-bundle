@@ -39,7 +39,31 @@ try {
     await waitForPluginLoad(client);
     const result = await verifyPlugin(client);
     const bundleRenames = await verifyBundleRenameLinks(client);
-    console.log(JSON.stringify({ ...result, bundleRenames }, null, 2));
+    await client.send("Network.enable");
+    await client.send("Network.setCacheDisabled", { cacheDisabled: true });
+    // Serve a real two-pixel JPEG or a missing photo without contacting Wikimedia.
+    const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwC8AAWj/9k=";
+    client.ws.addEventListener("message", event => {
+      const { method, params } = JSON.parse(String(event.data));
+      if (method !== "Fetch.requestPaused") return;
+      const valid = params.request.url.endsWith("-ready.jpg");
+      void client.send("Fetch.fulfillRequest", {
+        requestId: params.requestId, responseCode: valid ? 200 : 404,
+        responseHeaders: [{ name: "Content-Type", value: valid ? "image/jpeg" : "text/plain" }],
+        body: valid ? jpeg : ""
+      });
+    });
+    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://upload.wikimedia.org/*" }] });
+    const covers = await verifyCovers(client);
+    for (const [height, expected] of [[800, 240], [1000, 280]]) {
+      await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height, deviceScaleFactor: 1, mobile: false });
+      const heights: number[] = await evaluate(client, `[...document.querySelectorAll('.documents-bundle-cover-banner')]
+        .map(banner => banner.getBoundingClientRect().height).filter(height => height > 0)`);
+      assert(heights.length > 0 && heights.every(actual => Math.abs(actual - expected) < 1),
+        `Expected ${expected}px covers at viewport height ${height}, got ${heights}.`);
+    }
+    await client.send("Emulation.clearDeviceMetricsOverride");
+    console.log(JSON.stringify({ ...result, bundleRenames, covers }, null, 2));
   } finally {
     client.ws.close();
   }
@@ -627,6 +651,345 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
   assert(result.operations.postMutationScan.incompleteCandidates === 0, `Expected 0 incomplete candidates after operations, got ${result.operations.postMutationScan.incompleteCandidates}.`);
 
   return result;
+}
+
+async function verifyCovers(client: DevToolsClient): Promise<unknown> {
+  return evaluate(client, `(async () => {
+    const plugin = app.plugins.plugins['documents-bundle'];
+    const { workspace, vault, metadataCache } = app;
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    const wait = async (fn, label) => {
+      for (let i = 0; i < 120; i++) {
+        if (fn()) return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw Error(label);
+    };
+    const cover = leaf => leaf.view.contentEl.querySelector('.documents-bundle-cover');
+    const button = (leaf, key) => [...(cover(leaf)?.querySelectorAll('button') ?? [])].find(b => b.textContent === plugin.t(key));
+    const value = file => metadataCache.getFileCache(file)?.frontmatter?.['bundle-cover'];
+    // Replace only the HTTP transport so the complete selection and writing paths run offline.
+    let searches = 0;
+    let beforeResponse = async () => {};
+    let candidates = ['Mountains', 'Lake'];
+    let networkDone;
+    const setNetworkCover = plugin.covers.setNetworkCover.bind(plugin.covers);
+    plugin.covers.setNetworkCover = (...args) => networkDone = setNetworkCover(...args);
+    plugin.covers.queryCommons = async address => {
+      searches++;
+      check(new URL(address).hostname === 'commons.wikimedia.org', 'Unexpected search endpoint');
+      await beforeResponse();
+      return { query: { pages: candidates.map(name => ({ imageinfo: [{
+        url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/' + name + '.jpg',
+        mime: 'image/jpeg', width: 3000, height: 1800, size: 1000000,
+        extmetadata: { LicenseShortName: { value: 'CC0' } }
+      }] })) } };
+    };
+    const properties = leaf => cover(leaf)?.parentElement.querySelector(':scope > .metadata-container');
+    const bannerFits = leaf => {
+      const banner = cover(leaf)?.querySelector('.documents-bundle-cover-banner');
+      const pane = banner?.closest('.cm-scroller, .markdown-preview-view');
+      if (!pane?.clientWidth) return false;
+      const bounds = banner.getBoundingClientRect();
+      const paneBounds = pane.getBoundingClientRect();
+      const left = paneBounds.left + pane.clientLeft;
+      const top = paneBounds.top + pane.clientTop - pane.scrollTop;
+      return Math.abs(bounds.top - top) <= 1 && Math.abs(bounds.left - left) <= 1 && Math.abs(bounds.width - pane.clientWidth) <= 1 &&
+        pane.scrollWidth <= pane.clientWidth + 1;
+    };
+    const changeMode = (leaf, mode, source = false) => {
+      const state = leaf.getViewState();
+      return leaf.setViewState({ ...state, state: { ...state.state, mode, source } });
+    };
+    vault.setConfig('propertiesInDocument', 'visible');
+    const toggle = enabled => {
+      app.setting.open();
+      app.setting.openTabById('documents-bundle');
+      const source = app.setting.activeTab.containerEl.querySelector('.documents-bundle-cover-source');
+      const button = source.closest('.setting-item').querySelector('.checkbox-container');
+      check(source.hidden === !plugin.settings.autoNetworkCover, 'Source disclosure has wrong initial state');
+      if (plugin.settings.autoNetworkCover !== enabled) button.click();
+      check(source.hidden === !enabled && source.textContent.includes('Wikimedia Commons'), 'Source disclosure did not follow toggle');
+      app.setting.close();
+    };
+    await vault.createFolder('Cover checks');
+    check(!plugin.settings.autoNetworkCover, 'Network covers should be opt-in');
+    await plugin.createBundleAndRename('Cover checks');
+    const manual = workspace.getActiveFile();
+    const first = workspace.getLeaf(false);
+    await wait(() => cover(first)?.querySelector('input[type=file]'), 'Local cover control is missing');
+    check((await vault.read(manual)) === '' && searches === 0, 'Opt-out searched for or saved a cover');
+    let deviceClicks = 0;
+    cover(first).querySelector('input[type=file]').addEventListener('click', event => {
+      event.preventDefault();
+      deviceClicks++;
+    }, { once: true });
+    button(first, 'cover.add').click();
+    check(deviceClicks === 1 && !document.querySelector('.documents-bundle-gallery, .prompt-input'), 'Empty bundle did not go straight to device picker');
+    check(button(first, 'cover.import') && !value(manual), 'Empty bundle lacks vault import or changed on cancel');
+    await app.fileManager.processFrontMatter(manual, fm => { fm.author = 'River'; });
+    await vault.process(manual, text => text + 'Field notes');
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+    const filename = '山 100%.png';
+    await vault.createBinary(manual.parent.path + '/assets/' + filename, bytes.buffer);
+    await changeMode(first, 'source');
+    const originalPadding = getComputedStyle(cover(first).closest('.cm-scroller')).paddingTop;
+    button(first, 'cover.add').click();
+    const galleryTiles = () => [...document.querySelectorAll('.documents-bundle-gallery-tile')];
+    await wait(() => galleryTiles().length === 1 && galleryTiles()[0].querySelector('img')?.naturalWidth === 1, 'Bundle thumbnail did not render');
+    check(galleryTiles()[0].textContent === filename && !document.querySelector('.prompt-input'), 'Gallery displayed unrelated vault files');
+    galleryTiles()[0].click();
+    await wait(() => cover(first)?.querySelector('img')?.naturalWidth === 1, 'Local cover did not load');
+    check(value(manual) === './assets/' + filename, 'Local cover did not reuse existing asset');
+    check(![...cover(first).querySelectorAll('button')].some(b => b.textContent === plugin.t('cover.saveLocal')), 'Local cover offered another download');
+    check([...cover(first).querySelectorAll('button')].every(b => !b.hidden || getComputedStyle(b).display === 'none'), 'Retry was visible for a loaded photo');
+    first.view.contentEl.style.setProperty('--file-line-width', '250px');
+    await wait(() => bannerFits(first), 'Live Preview banner did not reach both pane edges');
+    check(cover(first).querySelector('.documents-bundle-cover-banner').offsetWidth > cover(first).offsetWidth,
+      'Expanding the banner also widened the text column');
+    check(properties(first)?.getBoundingClientRect().height > 0, 'Author and cover properties were hidden');
+    const input = cover(first).querySelector('input');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], filename, { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+    await wait(() => value(manual) === './assets/山 100%-1.png', 'Device import did not handle a name collision');
+    check(metadataCache.getFileCache(manual).frontmatter.author === 'River' && (await vault.read(manual)).includes('Field notes'), 'Cover edit damaged note');
+    const inlineTitle = vault.getConfig('showInlineTitle');
+    vault.setConfig('showInlineTitle', false);
+    await changeMode(first, 'preview');
+    await wait(() => first.view.contentEl.querySelector('.mod-header > .documents-bundle-cover img')?.naturalWidth === 1 &&
+      cover(first).getBoundingClientRect().height > 0, 'Missing reading mode cover with inline titles hidden');
+    await wait(() => bannerFits(first) && properties(first)?.getBoundingClientRect().height > 0,
+      'Reading view lost full width or hid author properties');
+    first.view.contentEl.style.removeProperty('--file-line-width');
+    vault.setConfig('showInlineTitle', inlineTitle);
+    check(first.view.contentEl.querySelectorAll('.documents-bundle-cover').length === 1, 'Duplicate header');
+    await changeMode(first, 'source', true);
+    await wait(() => !cover(first), 'Banner leaked into source mode');
+    await changeMode(first, 'source');
+    await wait(() => cover(first)?.querySelector('img'), 'Live Preview header was not restored');
+
+    toggle(true);
+    const second = workspace.getLeaf('split');
+    await second.openFile(vault.getFileByPath('Standalone.md'));
+    check(!cover(second), 'Normal note gained a header');
+    let releaseSearch;
+    beforeResponse = () => new Promise(resolve => { releaseSearch = resolve; });
+    await plugin.createBundleAndRename('Cover checks');
+    const network = workspace.getActiveFile();
+    check(releaseSearch && !value(network), 'Network lookup blocked creation or wrote a placeholder');
+    releaseSearch();
+    beforeResponse = async () => {};
+    await wait(() => value(network)?.startsWith('https://upload.wikimedia.org/') && cover(second)?.querySelector('img'), 'Network URL was not set at creation');
+    const url = value(network);
+    check(cover(second).querySelector('a.documents-bundle-cover-credit')?.href.endsWith('/wiki/File:' + url.split('/').pop()), 'Wrong Commons source page');
+    await wait(() => bannerFits(first) && bannerFits(second), 'Banners did not fit resized split panes');
+    const onlyCoverHidden = leaf => properties(leaf)?.querySelector('[data-property-key="bundle-cover"]') &&
+      getComputedStyle(properties(leaf)).display === 'none';
+    await wait(() => onlyCoverHidden(second), 'Cover-only Properties were visible in Live Preview');
+    check(cover(second).querySelector('img').src === url && cover(first).querySelector('img').src !== url, 'Split views mixed covers');
+    check(vault.getFolderByPath(network.parent.path + '/assets').children.length === 0, 'Network image was copied into the vault');
+    await changeMode(second, 'source');
+    const editor = second.view.editor;
+    editor.replaceRange('Offline field notes', { line: editor.lastLine(), ch: editor.getLine(editor.lastLine()).length });
+    await second.view.save();
+    check((await vault.read(network)).includes('Offline field notes'), 'A blocked image prevented editing');
+    toggle(false);
+    await changeMode(second, 'preview');
+    await wait(() => cover(second)?.querySelector('img')?.src === url, 'Mode switch or opt-out replaced existing cover');
+    await wait(() => onlyCoverHidden(second) && bannerFits(second), 'Cover-only Properties or width incorrect in Reading view');
+    await app.fileManager.processFrontMatter(network, fm => { fm.tags = ['travel']; });
+    await wait(() => properties(second)?.getBoundingClientRect().height > 0 &&
+      properties(second).querySelector('[data-property-key="tags"]'), 'Adding a property did not reveal Properties');
+    await app.fileManager.processFrontMatter(network, fm => { delete fm.tags; });
+    await wait(() => onlyCoverHidden(second), 'Removing the last other property did not hide Properties');
+    check(value(network) === url, 'Hiding Properties changed the saved cover URL');
+    check([...cover(second).querySelectorAll('button')].some(b => b.textContent === plugin.t('cover.saveLocal')), 'Existing remote cover could not be saved locally after opt-out');
+    const img = cover(second).querySelector('img');
+    await wait(() => !cover(second).querySelector('[role=status]').hidden, 'Blocked photo had no offline status');
+    [...cover(second).querySelectorAll('button')].find(b => b.textContent === plugin.t('cover.retry')).click();
+    check(cover(second).querySelector('img') !== img && cover(second).querySelector('img').src === url, 'Retry changed the photo');
+    await second.openFile(vault.getFileByPath('Standalone.md'));
+    await wait(() => !cover(second), 'Cover leaked when reusing pane for normal note');
+    await second.openFile(network);
+    await wait(() => cover(second)?.querySelector('img')?.src === url, 'Reopening randomized cover');
+    check(searches === 1, 'Reopening or changing modes queried the photo library');
+    toggle(true);
+    const converted = await plugin.convertFileToBundle(await vault.create('Cover checks/Converted.md', 'Keep my text'));
+    check((await vault.read(vault.getFileByPath(converted.mainFilePath))) === 'Keep my text', 'Conversion added an automatic cover');
+    toggle(false);
+    const remove = [...cover(first).querySelectorAll('button')].find(b => b.textContent === plugin.t('cover.remove'));
+    remove.click();
+    await wait(() => !value(manual) && !cover(first).querySelector('img'), 'Removal failed');
+    check(getComputedStyle(cover(first).closest('.cm-scroller')).paddingTop === originalPadding, 'Removing the cover did not restore the note padding');
+    check(vault.getFolderByPath(manual.parent.path + '/assets').children.length === 2, 'Removal deleted local images');
+    // Existing coverless notes offer both actions immediately in every open pane.
+    await second.openFile(manual);
+    await changeMode(second, 'preview');
+    const panes = [first, second];
+    await wait(() => panes.every(leaf => button(leaf, 'cover.add')), 'Missing local action on existing note');
+    check(panes.every(leaf => !button(leaf, 'cover.addNetwork')), 'Disabled network action was present');
+    const before = await vault.read(manual);
+    toggle(true);
+    await wait(() => panes.every(leaf => button(leaf, 'cover.addNetwork') && button(leaf, 'cover.add')), 'Open headers did not reflect opt-in');
+    check(await vault.read(manual) === before, 'Opt-in modified an existing note before a click');
+    toggle(false);
+    await wait(() => panes.every(leaf => !button(leaf, 'cover.addNetwork') && button(leaf, 'cover.add')), 'Opt-out left a stale network action');
+    toggle(true);
+    let lateFirstSearch, expireLookup;
+    beforeResponse = () => new Promise(resolve => { lateFirstSearch = resolve; });
+    const setTimer = window.setTimeout;
+    try {
+      window.setTimeout = (fn, delay, ...args) => {
+        if (delay === 30000) expireLookup = fn;
+        return setTimer(fn, delay, ...args);
+      };
+      button(second, 'cover.addNetwork').click();
+    } finally { window.setTimeout = setTimer; }
+    check(expireLookup && lateFirstSearch, 'First selection did not set a search deadline');
+    expireLookup();
+    await networkDone;
+    check(await vault.read(manual) === before && [...document.querySelectorAll('.notice')].some(n => n.textContent.includes(plugin.t('cover.searchFailed'))),
+      'First lookup timeout changed the note or gave no feedback');
+    beforeResponse = async () => {};
+    button(second, 'cover.addNetwork').click();
+    await wait(() => value(manual)?.startsWith('https://upload.wikimedia.org/') &&
+      panes.every(leaf => cover(leaf)?.querySelector('img')?.src === value(manual) && !button(leaf, 'cover.addNetwork')),
+      'Manual network cover did not appear in both panes');
+    const chosen = value(manual);
+    candidates = ['Late'];
+    lateFirstSearch();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(value(manual) === chosen && (await vault.read(manual)).includes(chosen), 'Expired first lookup overwrote the retry');
+    candidates = ['Mountains', 'Lake'];
+    check(metadataCache.getFileCache(manual).frontmatter.author === 'River' && (await vault.read(manual)).includes('Field notes'), 'Manual network cover damaged existing content');
+    check(vault.getFolderByPath(manual.parent.path + '/assets').children.length === 2, 'Manual network cover created an attachment');
+    toggle(false);
+    await second.openFile(vault.getFileByPath('Standalone.md'));
+    await second.openFile(manual);
+    await wait(() => cover(second)?.querySelector('img')?.src === chosen, 'Manual network cover did not persist after reopening');
+    const menuItem = key => [...document.querySelectorAll('.menu-item')].find(item => item.textContent.trim() === plugin.t(key));
+    const openChangeMenu = async () => {
+      button(second, 'cover.change').click();
+      await wait(() => menuItem('cover.chooseLocal'), 'Change cover menu did not open');
+    };
+    await openChangeMenu();
+    check(!menuItem('cover.shuffle'), 'Opted-out menu offered a network replacement');
+    menuItem('cover.chooseLocal').click();
+    await wait(() => galleryTiles().length === 2, 'Change menu did not show bundle thumbnails');
+    const galleryDevice = [...document.querySelectorAll('.documents-bundle-gallery-actions button')].find(b => b.textContent === plugin.t('cover.device'));
+    cover(second).querySelector('input[type=file]').addEventListener('click', event => { event.preventDefault(); deviceClicks++; }, { once: true });
+    galleryDevice.click();
+    check(deviceClicks === 2 && value(manual) === chosen, 'Canceling device selection changed the cover');
+    toggle(true);
+    await openChangeMenu();
+    beforeResponse = async () => { throw Error('offline'); };
+    menuItem('cover.shuffle').click();
+    const failures = () => [...document.querySelectorAll('.notice')].filter(n => n.textContent.includes(plugin.t('cover.replaceFailed')));
+    await wait(() => failures().length, 'Failed search gave no feedback');
+    check(value(manual) === chosen, 'Failed search replaced a cover');
+    beforeResponse = async () => {};
+    candidates = ['Lake-ready'];
+    await openChangeMenu();
+    menuItem('cover.shuffle').click();
+    await wait(() => value(manual)?.endsWith('/Lake-ready.jpg') && panes.every(leaf => cover(leaf)?.querySelector('img')?.naturalWidth === 2),
+      'Replacement was not a displayable photo in both panes');
+
+    const originalImage = cover(second).querySelector('img');
+    const originalText = await vault.read(manual);
+    const previousFailures = failures();
+    candidates = ['Missing'];
+    await openChangeMenu();
+    menuItem('cover.shuffle').click();
+    await wait(() => failures().some(n => !previousFailures.includes(n)), 'A missing image gave no replacement failure notice');
+    check(cover(second).querySelector('img') === originalImage && originalImage.naturalWidth === 2 &&
+      await vault.read(manual) === originalText, 'A missing replacement disturbed the displayed photo or the note');
+
+    await vault.createFolder(manual.parent.path + '/assets/trips');
+    await vault.createBinary(manual.parent.path + '/assets/trips/' + filename, bytes.buffer);
+    candidates = ['Forest-ready'];
+    let finishSearch;
+    beforeResponse = () => new Promise(resolve => { finishSearch = resolve; });
+    await openChangeMenu();
+    menuItem('cover.shuffle').click();
+    await wait(() => finishSearch, 'Replacement lookup did not start');
+    check(cover(second).querySelector('img') === originalImage && await vault.read(manual) === originalText,
+      'The old cover did not stay in place while waiting');
+    await openChangeMenu();
+    menuItem('cover.chooseLocal').click();
+    await wait(() => galleryTiles().length === 3, 'Nested bundle image was missing');
+    galleryTiles().find(tile => tile.textContent === 'trips/' + filename).click();
+    await wait(() => value(manual) === './assets/trips/' + filename && cover(second).querySelector('img')?.naturalWidth === 1, 'Nested image was not reused');
+    finishSearch();
+    await networkDone;
+    check(value(manual) === './assets/trips/' + filename && (await vault.read(manual)).includes('./assets/trips/' + filename),
+      'Late network selection overwrote a newer local cover');
+
+    const external = await vault.createBinary('Cover checks/' + filename, bytes.buffer);
+    await openChangeMenu();
+    menuItem('cover.import').click();
+    await wait(() => document.querySelector('.prompt-input'), 'Explicit vault import did not open search');
+    const search = document.querySelector('.prompt-input');
+    search.value = external.path;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const result = () => [...document.querySelectorAll('.suggestion-item')].find(el => el.textContent === external.path);
+    await wait(result, 'Could not find external photo by path');
+    result().click();
+    await wait(() => value(manual) === './assets/山 100%-2.png' && cover(second).querySelector('img')?.naturalWidth === 1, 'Vault import did not copy the selected image');
+    check(vault.getFileByPath(external.path) === external && metadataCache.getFileCache(manual).frontmatter.author === 'River', 'Import damaged source or note metadata');
+
+    // A device import started in one pane must yield to a remove or a pick in another.
+    const importPane = plugin.covers.panes.get(first.view);
+    const setLocalCover = importPane.setLocalCover.bind(importPane);
+    let importDone;
+    importPane.setLocalCover = (...args) => importDone = setLocalCover(...args);
+    const readFile = File.prototype.arrayBuffer;
+    let finishRead;
+    File.prototype.arrayBuffer = function () {
+      if (this.name === 'slow.png') return new Promise(resolve => { finishRead = () => resolve(bytes.buffer); });
+      return readFile.call(this);
+    };
+    const slowImport = () => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], 'slow.png', { type: 'image/png' }));
+      const input = cover(first).querySelector('input[type=file]');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+    };
+    const assetFolder = manual.parent.path + '/assets';
+    try {
+      slowImport();
+      await wait(() => finishRead, 'Device import did not start');
+      button(second, 'cover.remove').click();
+      await wait(() => !value(manual), 'Cover removal failed during import');
+      finishRead();
+      await importDone;
+      check(!value(manual) && !(await vault.read(manual)).includes('bundle-cover'), 'Slow import undid cover removal');
+      slowImport();
+      button(second, 'cover.add').click();
+      await wait(() => galleryTiles().length, 'No bundle gallery during slow import');
+      galleryTiles().find(tile => tile.textContent === 'trips/' + filename).click();
+      await wait(() => value(manual) === './assets/trips/' + filename, 'Newer local selection did not take effect');
+      finishRead();
+      await importDone;
+      check((await vault.read(manual)).includes('./assets/trips/' + filename) && !vault.getFileByPath(assetFolder + '/slow.png'),
+        'Canceled device import wrote an asset or overwrote a newer pick');
+    } finally { File.prototype.arrayBuffer = readFile; }
+
+    const standalone = vault.getFileByPath('Standalone.md');
+    await first.openFile(standalone);
+    await second.openFile(standalone);
+    const selected = vault.getFileByPath(assetFolder + '/trips/' + filename);
+    await app.fileManager.renameFile(selected, assetFolder + '/trips/River #1.png');
+    await app.fileManager.renameFile(selected.parent, assetFolder + '/Trips renamed');
+    const renamedValue = './assets/Trips renamed/River #1.png';
+    await wait(() => value(manual) === renamedValue, 'Closed note lost a cover after consecutive image and folder renames');
+    check((await vault.read(manual)).includes('Field notes') && metadataCache.getFileCache(manual).frontmatter.author === 'River', 'Asset rename damaged the note');
+    await second.openFile(manual);
+    await wait(() => cover(second)?.querySelector('img')?.naturalWidth === 1, 'Renamed cover did not display after reopening');
+    return { manual: manual.path, remote: network.path, readingAndLivePreview: true, testedOfflineFailure: true, manualNetworkCover: true };
+  })()`);
 }
 
 async function verifyBundleRenameLinks(client: DevToolsClient): Promise<unknown> {

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-给 Obsidian 一个接近 Notion 的附件体验，同时保留 Markdown 和本地文件的自由。
+让 Obsidian 笔记和附件保存在一起，也能像 Notion 一样给每篇笔记加一张照片封面。
 
 在 Notion 里，你粘贴一张图片、拖进一个 PDF，它就自然属于当前页面。你不用关心附件目录，不用手动整理文件，也不用过几天再回头找“那张截图到底去哪了”。
 
@@ -18,11 +18,12 @@ Project Brief/
 
 ## 截图
 
-![Documents Bundle overview](images/image.png)
+![文件列表中的文档包，以及系统文件管理器中对应的 Markdown 笔记和附件](images/image.png)
 
 ## 它能做什么
 
 - 从 Obsidian 原生文件菜单创建文档包。
+- 用本地图片或随机维基共享资源照片做页头封面，也可以把网络照片保存进文档包，供离线查看。
 - 把已有 Markdown 文件转换成文档包。
 - 将当前文档包里的粘贴和拖入文件保存到 `assets/` 文件夹。
 - 自动插入类似 `./assets/sketch.png` 的相对 Markdown 链接。
@@ -52,9 +53,9 @@ Document/
 
 ### 创建文档包
 
-在 Obsidian 的文件列表中，右键一个文件夹，选择 **New bundle document here**，然后为笔记命名。
+在 Obsidian 的文件列表中，右键一个文件夹，选择 **在此处新建文档包**，然后为笔记命名。
 
-![Create Study Notes from a folder’s context menu](images/create-bundle.gif)
+![从文件夹菜单创建 Study Notes 文档包](images/create-bundle.gif)
 
 ```text
 Project Brief/
@@ -62,13 +63,41 @@ Project Brief/
   assets/
 ```
 
+### 手动添加本地封面
+
+在实时预览或阅读视图中，点击文档包标题上方的 **添加本地封面**。
+
+- 包里还没有图片时，会直接打开设备选图器。选中的图片会保存到本包的 `assets/`。
+- 包里已有图片时，会先显示 `assets/` 及其子目录中的图片缩略图。点缩略图即可复用，点 **从设备选择…** 可以添加新图片。在 Obsidian 中给封面文件或其所在的子文件夹改名，笔记里的路径也会更新。
+- 想用其他笔记的图片时，点 **从仓库导入…**，按文件名或路径搜索。插件会把选中的图片复制到本包，原图保留在原处。
+
+![从本包缩略图选择封面，再打开「更换封面」菜单](images/add-local-cover.gif)
+
+将鼠标移到封面上即可 **更换封面** 或 **移除封面**，触屏上可直接点照片上的按钮。移除封面后，本地图片文件会保留。封面铺满笔记窗格，高度为窗口可视高度的 30%，最高 280 像素。笔记只有 `bundle-cover` 属性时，页内自动隐藏属性区。需要新增字段时，可在命令面板中使用 **添加笔记属性**。
+
+### 自动添加网络图片封面
+
+在 **设置 → Documents Bundle** 中开启 **自动添加网络图片封面**，再从文件夹菜单选择 **在此处新建文档包**。笔记会立即打开，插件在后台从维基共享资源实时随机选取一张适合横幅的 CC0 风景照片。笔记只保存图片网址，再次打开或重命名时仍显示同一张。
+
+![开启网络封面并创建 Trail Journal，新笔记显示全宽照片](images/automatic-network-cover.gif)
+
+开关开启时，已有文档包可以点击标题上方的 **添加网络封面**。已有封面的页面可以点 **更换封面 → 随机换一张网络图片**。每次换图只排除当前这张，以前用过的照片仍有机会抽到。换图时原封面会一直显示，直到新照片加载成功才会替换。首次选图或换图等待超过 30 秒就会结束，可以手动重试。换图失败时会保留原封面。
+
+### 将网络封面保存到本地
+
+将鼠标移到照片上，点击 **保存为本地封面**。插件会把当前这张图片下载到本包的 `assets/`，并把 `bundle-cover` 中的网址换成相对路径，例如 `./assets/cover.jpg`。之后离线打开或复制整个文档包，都能看到同一张封面。
+
+![保存当前网络照片，在源码模式中查看封面的本地路径](images/save-network-cover-locally.gif)
+
+随机选图时，插件会查询 `commons.wikimedia.org`，显示或保存图片时会访问 `upload.wikimedia.org`。点击封面上的来源链接可以在作品页查看作者和许可。已选的图片加载失败时，恢复连接后可点 **重试** 加载同一张。
+
 ### 转换已有笔记
 
-在文件列表里右键一个 Markdown 文件，选择 **Convert to bundle**。
+在文件列表里右键一个 Markdown 文件，选择 **转换为文档包**。
 
-插件会先预览将要移动的本地附件并请求确认。确认后，它会把这篇笔记移动到同名文件夹里，创建 `assets/` 文件夹，将这些附件迁入文档包，并重写对应链接。
+插件会把笔记移入同名文件夹并创建 `assets/`。如果有本地附件需要迁移，会先列出来源和目标路径供确认，再迁入附件并更新链接。
 
-![Convert My Life into a bundle and move its image into assets](images/convert-note.gif)
+![将 My Life 转成文档包，并把图片移入 assets 目录](images/convert-note.gif)
 
 ### 粘贴或拖入附件
 
@@ -81,24 +110,25 @@ Project Brief/
 
 普通笔记不会被接管。如果当前文件不是文档包主文档，粘贴和拖入行为会继续交给 Obsidian 自己处理。
 
-![Paste a cover image and find it in the note’s assets folder](images/paste-attachment.gif)
+![把图片粘贴到笔记正文，再到文档包的 assets 目录中查看](images/paste-attachment.gif)
 
 ### 重命名文档包
 
 在编辑器顶部修改文档名，或在文件列表中重命名文档包，文件夹和主文档都会同步改名。包内附件保留 `./assets/` 相对路径，其他笔记指向文档包的链接会自动更新，无需在弹窗中确认。
 
-![Rename My Study and watch its link update in Reading List](images/rename-bundle.gif)
+![重命名 My Study 后，Reading List 中的链接随之更新](images/rename-bundle.gif)
 
 ### 迁移已有附件
 
-右键一个文档包文件夹，选择 **Migrate attachments to bundle**。
+右键一个文档包文件夹，选择 **迁移附件到文档包**。
 
-Documents Bundle 会检查本地附件链接，把文件复制到 `assets/`，并把笔记里的链接改写成相对路径。被多个文档包共享的源文件会被复制而不是移动，避免一次整理悄悄弄断别的笔记。
+确认前可预览每个附件的来源和目标路径。插件会把清单中的文件移入 `assets/`，并更新当前笔记的链接。如果其他笔记引用了附件原来的路径，这些链接可能也需要更新。
 
 ## 设置
 
-- **Handle pasted and dropped attachments in bundles**：将文档包里的粘贴和拖入文件保存到当前文档包的 `assets/` 文件夹。
-- **Enhance native File Explorer**：在文件列表中标记文档包，视觉上隐藏内部主文档和 `assets/` 文件夹，并允许点击文档包标题打开主文档。
+- **自动添加网络图片封面** 默认关闭。开启后，新建文档包会自动选图，已有文档包也能手动添加或随机更换网络照片。关闭后会保留已选的封面。
+- **接管文档包内的附件粘贴与拖入** 会将文档包里的粘贴和拖入文件保存到当前文档包的 `assets/` 文件夹。
+- **增强原生文件列表** 会在文件列表中标记文档包，视觉上隐藏内部主文档和 `assets/` 文件夹，并允许点击文档包标题打开主文档。
 - **文档包标记样式**可选不展示、左侧 Badge、右侧 Badge、加粗标题或文字 Badge。左侧 Badge 显示在文件夹图标的位置，右侧 Badge 显示在文档包名称后面。切换选项时，下拉框旁的示例会即时显示所选样式。
 
 ## 移动端支持
@@ -111,5 +141,5 @@ Documents Bundle 不是桌面端专属插件。核心文档包操作和附件处
 
 - 原生文件列表增强只是视觉增强，不会修改 Obsidian 核心文件，也不会改变你的 vault 结构。
 - 文档包内部仍然是普通文件。其他插件、同步工具和文件管理器依然可以看到并编辑它们。
-- 文件列表增强依赖 Obsidian 当前的文件列表 DOM 结构。如果 Obsidian 后续改动较大，可以先在设置中关闭 **Enhance native File Explorer**。
+- 文件列表增强依赖 Obsidian 当前的文件列表 DOM 结构。如果 Obsidian 后续改动较大，可以先在设置中关闭 **增强原生文件列表**。
 - 附件迁移只会重写它能安全解析到本地 vault 文件的链接。

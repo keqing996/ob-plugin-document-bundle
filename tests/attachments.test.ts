@@ -312,6 +312,7 @@ function fakePlugin(
   } = {}
 ): DocumentsBundlePlugin {
   const settings: DocumentsBundleSettings = {
+    autoNetworkCover: false,
     handleBundleAttachments: overrides.handleBundleAttachments ?? true,
     enhanceNativeFileExplorer: true,
     bundleBadgeMode: "icon"

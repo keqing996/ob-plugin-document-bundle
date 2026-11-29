@@ -1,6 +1,7 @@
 export type BundleBadgeMode = "none" | "icon-left" | "icon" | "bold" | "text";
 
 export interface DocumentsBundleSettings {
+  autoNetworkCover: boolean;
   handleBundleAttachments: boolean;
   enhanceNativeFileExplorer: boolean;
   bundleBadgeMode: BundleBadgeMode;

@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A Notion-style attachment experience for Obsidian, without giving up plain Markdown files.
+Keep an Obsidian note and its attachments together, and give the page a Notion-style photo cover.
 
 In Notion, you paste an image or drop a PDF and it simply belongs to the page. No attachment folder housekeeping, no "where did that file go?", no little chores stealing focus from writing.
 
@@ -18,11 +18,12 @@ Paste an image, drop a PDF, migrate an old local attachment link, and the file l
 
 ## Screenshots
 
-![Documents Bundle overview](images/image.png)
+![A bundle in the Files pane and its Markdown note and attachments in the system file manager](images/image.png)
 
 ## What It Does
 
 - Creates bundle documents from Obsidian's native file menu.
+- Adds a local photo or a random Wikimedia Commons cover above a bundle’s title. A network photo can be saved into the bundle for offline use.
 - Converts existing Markdown files into bundle folders.
 - Saves pasted and dropped files into the active bundle's `assets/` folder.
 - Inserts portable relative Markdown links like `./assets/sketch.png`.
@@ -62,11 +63,39 @@ Project Brief/
   assets/
 ```
 
+### Add a local cover
+
+Click **Add local cover** above the bundle title in Live Preview or Reading view.
+
+- If the bundle has no images, the device file picker opens directly. The chosen image is saved in `assets/`.
+- If the bundle already has images, choose a thumbnail to reuse a file from `assets/` or its subfolders. **Browse this device…** lets you add another image. Renaming the cover file or its subfolder in Obsidian updates the path in the note.
+- To use a photo from another note, choose **Import from vault…** and search by filename or path. The plugin copies the selected image into this bundle and keeps the original in place.
+
+![Select a bundle thumbnail, see the cover, and open the Change cover menu](images/add-local-cover.gif)
+
+Hover over a cover to see **Change cover** and **Remove cover**. On touchscreens the controls appear on the photo. Removing a cover keeps the local image file. Covers span the pane and use 30% of the viewport height, up to 280 px. If `bundle-cover` is the only property, the in-page Properties section is hidden. Use **Add file property** in the command palette to add another field.
+
+### Automatically add a network cover
+
+Enable **Settings → Documents Bundle → Automatically add a network photo cover**, then choose **New bundle document here** from a folder menu. The note opens immediately while the plugin searches Wikimedia Commons for a random, landscape-format CC0 nature photo. The note stores the photo’s URL and keeps it when reopened or renamed.
+
+![Enable network covers and create Trail Journal with a full-width photo](images/automatic-network-cover.gif)
+
+For an existing bundle, click **Add network cover** above the title or use **Change cover → Use another random network photo** to switch photos. Both actions are available while the setting is on. Each search excludes only the current photo, so an earlier photo can appear again. The current cover stays visible until the new photo has loaded. Adding or changing a network cover times out after 30 seconds and can be retried. A failed replacement keeps the original cover.
+
+### Save a network cover for offline use
+
+Hover over the photo and click **Save as local cover**. The plugin downloads the same image to the bundle’s `assets/` folder and replaces the URL in `bundle-cover` with a relative path such as `./assets/cover.jpg`. The cover then travels with the bundle and opens offline.
+
+![Save the displayed network photo and see its local path in Source mode](images/save-network-cover-locally.gif)
+
+Random selection queries `commons.wikimedia.org`. Displaying or saving a photo loads it from `upload.wikimedia.org`. The source link opens the Commons file page with the creator and license. If the selected image fails to load, click **Retry** when the connection returns to load the same photo.
+
 ### Convert an Existing Note
 
 Right-click a Markdown file in the Files pane and choose **Convert to bundle**.
 
-The plugin previews any local attachments that will be moved, asks for confirmation, then moves the note into a same-named folder, creates `assets/`, migrates those attachments into the bundle, and rewrites their links.
+The plugin moves the note into a same-named folder and creates `assets/`. If it finds local attachments to move, it first shows their source and destination paths for confirmation, then moves them into the bundle and rewrites their links.
 
 ![Convert My Life into a bundle and move its image into assets](images/convert-note.gif)
 
@@ -81,7 +110,7 @@ When the active editor is a bundle's main document, pasted and dropped files are
 
 Normal notes are left alone. If the current file is not a bundle main document, Obsidian handles paste and drop as usual.
 
-![Paste a cover image and find it in the note’s assets folder](images/paste-attachment.gif)
+![Paste an image into the note body and find it in the bundle’s assets folder](images/paste-attachment.gif)
 
 ### Rename a Bundle
 
@@ -93,10 +122,11 @@ Rename the note from its inline title or the Files pane. The folder and note tak
 
 Right-click a bundle folder and choose **Migrate attachments to bundle**.
 
-Documents Bundle reviews local attachment links, copies the files into `assets/`, and rewrites the note with relative links. Shared source files are copied instead of moved, so one cleanup does not quietly break another bundle.
+Review the source and destination paths before confirming. The plugin moves the listed files into `assets/` and updates this note’s links. If another note uses an original path, its link may need updating too.
 
 ## Settings
 
+- **Automatically add a network photo cover** is off by default. It enables random covers for new bundles and the network photo actions on existing bundles. Turning it off keeps the covers already selected.
 - **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder.
 - **Enhance native File Explorer** marks bundle folders, hides bundle internals visually, and opens the main document when the bundle title is clicked.
 - **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge. The example next to the dropdown updates as you choose a style.

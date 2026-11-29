@@ -20,6 +20,20 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
       .setName(this.plugin.t("settings.bundleStructure.name"))
       .setDesc(this.plugin.t("settings.bundleStructure.desc"));
 
+    const covers = new Setting(containerEl)
+      .setName(this.plugin.t("settings.autoNetworkCover.name"))
+      .setDesc(this.plugin.t("settings.autoNetworkCover.desc"));
+    const source = covers.descEl.createEl("small", {
+      cls: "documents-bundle-cover-source",
+      text: this.plugin.t("settings.autoNetworkCover.source")
+    });
+    source.hidden = !this.plugin.settings.autoNetworkCover;
+    covers.addToggle((toggle) => toggle.setValue(this.plugin.settings.autoNetworkCover).onChange(async (value) => {
+      this.plugin.settings.autoNetworkCover = value;
+      source.hidden = !value;
+      await this.plugin.saveSettings();
+    }));
+
     new Setting(containerEl)
       .setName(this.plugin.t("settings.handleBundleAttachments.name"))
       .setDesc(this.plugin.t("settings.handleBundleAttachments.desc"))

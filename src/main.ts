@@ -1,3 +1,4 @@
+import { BundleCovers } from "./obsidian/bundle-covers";
 import { getLanguage, MarkdownView, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
 import { getBundleInfoFromFolderPath, getBundleInfoFromMainFilePath, isBundleFolderSnapshot, type BundleFolderChildSnapshot } from "./core/bundle";
 import { rewriteAttachmentLinksForMovedFile } from "./core/document-links";
@@ -29,6 +30,7 @@ declare const require: (moduleName: "electron") => ElectronShellModule;
 
 export default class DocumentsBundlePlugin extends Plugin {
   settings: DocumentsBundleSettings = DEFAULT_SETTINGS;
+  private readonly covers = new BundleCovers(this);
   private fs!: ObsidianBundleFileSystem;
   private bundleRename?: BundleRename;
   private readonly nativeFileExplorers = new Map<Document, NativeFileExplorerPatch>();
@@ -103,6 +105,7 @@ export default class DocumentsBundlePlugin extends Plugin {
       }
     });
 
+    this.addChild(this.covers);
     this.addSettingTab(new DocumentsBundleSettingTab(this.app, this));
 
     this.syncNativeFileExplorers();
@@ -175,6 +178,7 @@ export default class DocumentsBundlePlugin extends Plugin {
   }
 
   async saveSettings(): Promise<void> {
+    this.covers.refresh();
     this.syncNativeFileExplorers();
     await this.saveData(this.settings);
   }
@@ -192,7 +196,9 @@ export default class DocumentsBundlePlugin extends Plugin {
       const paths = await createBundleDocument(this.fs, parentPath, "Untitled", BUNDLE_ASSETS_FOLDER_NAME);
       const file = this.app.vault.getAbstractFileByPath(paths.mainFilePath);
       if (file instanceof TFile) {
-        await this.app.workspace.getLeaf(false).openFile(file);
+        const leaf = this.app.workspace.getLeaf(false);
+        await leaf.openFile(file);
+        void this.covers.setNetworkCover(file, "", leaf.view instanceof MarkdownView ? leaf.view : undefined);
       }
 
       this.refreshNativeFileExplorerPatch();
