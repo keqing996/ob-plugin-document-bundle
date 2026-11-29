@@ -5,9 +5,9 @@ import {
   NativeFileExplorerPatch,
   NATIVE_BUNDLE_CLASS,
   NATIVE_BUNDLE_CHILDREN_CLASS,
-  NATIVE_BUNDLE_ICON_CLASS,
   NATIVE_BUNDLE_TITLE_CLASS
 } from "../src/obsidian/native-file-explorer-patch";
+import { NATIVE_BUNDLE_ICON_CLASS } from "../src/obsidian/bundle-badge";
 import type { BundleBadgeMode } from "../src/types";
 
 vi.mock("obsidian", () => ({
@@ -68,9 +68,7 @@ describe("native file explorer platform passes", () => {
     const title = new FakeNativeElement(null, { "data-path": "Bundle" }).addClasses("nav-folder-title");
     const node = new FakeNativeElement().addClasses("nav-folder").addChildren(title, children);
     const doc = new FakeNativeDocument({ desktopNodes: [node] });
-    vi.stubGlobal("activeDocument", doc.asDocument());
-
-    fakePatch("text", [fakeBundleFolder("Bundle")]).refresh();
+    fakePatch("text", [fakeBundleFolder("Bundle")], doc).refresh();
 
     expect(doc.queries).toHaveLength(1);
     expect(doc.queries[0]).toContain("workspace-leaf-content");
@@ -87,9 +85,7 @@ describe("native file explorer platform passes", () => {
     const title = new FakeNativeElement(null, { "data-path": "Bundle" }).addClasses("tree-item-self");
     const node = new FakeNativeElement().addClasses("tree-item").addChildren(title, children);
     const doc = new FakeNativeDocument({ mobileNodes: [node] });
-    vi.stubGlobal("activeDocument", doc.asDocument());
-
-    fakePatch("text", [fakeBundleFolder("Bundle")]).refresh();
+    fakePatch("text", [fakeBundleFolder("Bundle")], doc).refresh();
 
     expect(doc.queries).toHaveLength(1);
     expect(doc.queries[0]).toContain("workspace-drawer");
@@ -241,10 +237,11 @@ describe("native file explorer bundle badge mode", () => {
     const node = new FakeNativeElement(child);
     const title = new FakeNativeElement();
 
-    markBundleNode(fakePatch("icon"), node.asElement(), title.asElement(), "Bundle");
+    const patch = fakePatch("icon");
+    markBundleNode(patch, node.asElement(), title.asElement(), "Bundle");
     expect(getBundleIcon(title)?.dataset.documentsBundleSetIcon).toBe("package");
 
-    markBundleNode(fakePatch("text"), node.asElement(), title.asElement(), "Bundle");
+    patch.setBadgeMode("text");
 
     expect(title.dataset.documentsBundleBadge).toBe("text");
     expect(getBundleIcon(title)).toBeNull();
@@ -292,9 +289,6 @@ describe("native file explorer bundle badge mode", () => {
       requestAnimationFrame: (): number => 42,
       cancelAnimationFrame
     });
-    vi.stubGlobal("activeDocument", {
-      querySelectorAll: () => []
-    });
     const patch = fakePatch("icon");
 
     scheduleRefresh(patch);
@@ -315,8 +309,9 @@ function fakeElement(options: { textContent?: string } & Record<string, string |
   } as unknown as Element;
 }
 
-function fakePatch(badgeMode: BundleBadgeMode, folders: TFolder[] = []): NativeFileExplorerPatch {
+function fakePatch(badgeMode: BundleBadgeMode, folders: TFolder[] = [], doc = new FakeNativeDocument()): NativeFileExplorerPatch {
   return new NativeFileExplorerPatch({
+    doc: doc.asDocument(),
     app: {
       workspace: {
         getActiveFile: () => ({ path: "Bundle/Bundle.md" })
@@ -357,10 +352,10 @@ function setDesktopPlatform(isDesktopApp: boolean): void {
 function renderFolders(folders: TFolder[], paths: string[]) {
   const titles = paths.map(path => new FakeNativeElement(null, { "data-path": path }).addClasses("nav-folder-title"));
   const desktopNodes = titles.map(title => new FakeNativeElement().addClasses("nav-folder").addChildren(title));
-  vi.stubGlobal("activeDocument", new FakeNativeDocument({ desktopNodes }).asDocument());
+  const doc = new FakeNativeDocument({ desktopNodes });
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal("window", { requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(cb) });
-  const patch = fakePatch("text", folders);
+  const patch = fakePatch("text", folders, doc);
   patch.refresh();
   return { patch, titles, frames };
 }
@@ -387,6 +382,10 @@ class FakeNativeDocument {
   readonly queries: string[] = [];
 
   constructor(private readonly options: { desktopNodes?: FakeNativeElement[]; mobileNodes?: FakeNativeElement[] } = {}) {}
+
+  get defaultView(): Window | undefined {
+    return globalThis.window;
+  }
 
   asDocument(): Document {
     return this as unknown as Document;

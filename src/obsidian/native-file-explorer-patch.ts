@@ -1,16 +1,14 @@
-import { Platform, setIcon, TFolder, type App, type TAbstractFile } from "obsidian";
+import { Platform, TFolder, type App, type TAbstractFile } from "obsidian";
 import { getBundleInfoFromFolderPath, isBundleFolderSnapshot, type BundleFolderChildSnapshot } from "../core/bundle";
 import { dirname } from "../core/path";
 import type { Translate } from "../i18n";
 import type { BundleBadgeMode } from "../types";
+import { FOLDER_ICON_SELECTOR, getBundleIconElement, NATIVE_BUNDLE_ICON_CLASS, removeBundleIconElement, renderBundleBadge } from "./bundle-badge";
 
 export const NATIVE_BUNDLE_CLASS = "documents-bundle-native-bundle";
 export const NATIVE_BUNDLE_TITLE_CLASS = "documents-bundle-native-bundle-title";
 export const NATIVE_BUNDLE_TITLE_ACTIVE_CLASS = "documents-bundle-native-bundle-title-active";
 export const NATIVE_BUNDLE_CHILDREN_CLASS = "documents-bundle-native-bundle-children";
-export const NATIVE_BUNDLE_ICON_CLASS = "documents-bundle-native-bundle-icon";
-const NATIVE_BUNDLE_ICON_ID = "package";
-const FOLDER_ICON_SELECTOR = ".nav-folder-collapse-indicator, .tree-item-icon, .collapse-icon";
 
 type OpenBundle = (folderPath: string) => Promise<void>;
 type NativeFileExplorerPassName = "desktop" | "mobile";
@@ -42,6 +40,7 @@ const MOBILE_FILE_EXPLORER_PASS: NativeFileExplorerPass = {
 const NATIVE_PATH_ATTRIBUTES = ["data-path", "data-file-path", "data-folder-path", "aria-label", "title"] as const;
 
 interface NativeFileExplorerPatchOptions {
+  doc: Document;
   app: App;
   attachmentFolderName: string;
   badgeMode: BundleBadgeMode;
@@ -51,14 +50,14 @@ interface NativeFileExplorerPatchOptions {
 
 export class NativeFileExplorerPatch {
   private observer: MutationObserver | null = null;
-  private observedBody: HTMLElement | null = null;
   // Cache the folder's own structure. Ancestor membership can change when a subtree moves.
   private bundleStatus = new WeakMap<TFolder, boolean>();
   private refreshFrame: number | null = null;
   private readonly listeners = new Map<Element, EventListener>();
 
   private readonly onTreeClick = (event: MouseEvent): void => {
-    if (event.target instanceof Element && event.target.closest(getNativeFileExplorerPass().titleSelfSelector)) {
+    const target = event.targetNode;
+    if (target?.instanceOf(Element) && target.closest(getNativeFileExplorerPass().titleSelfSelector)) {
       this.scheduleRefresh();
     }
   };
@@ -66,14 +65,13 @@ export class NativeFileExplorerPatch {
   constructor(private readonly options: NativeFileExplorerPatchOptions) {}
 
   enable(): void {
-    const doc = getActiveDocument();
+    const { doc } = this.options;
     if (!doc.body) {
       return;
     }
 
     this.refresh();
     const pass = getNativeFileExplorerPass();
-    this.observedBody = doc.body;
     doc.body.addEventListener("click", this.onTreeClick, true);
     this.observer = new MutationObserver((records) => {
       if (records.some((record) => affectsFileTree(record, pass))) {
@@ -89,13 +87,13 @@ export class NativeFileExplorerPatch {
   }
 
   disable(): void {
-    this.observedBody?.removeEventListener("click", this.onTreeClick, true);
-    this.observedBody = null;
+    const { doc } = this.options;
+    doc.body?.removeEventListener("click", this.onTreeClick, true);
     this.bundleStatus = new WeakMap();
     this.observer?.disconnect();
     this.observer = null;
     if (this.refreshFrame !== null) {
-      window.cancelAnimationFrame(this.refreshFrame);
+      doc.defaultView?.cancelAnimationFrame(this.refreshFrame);
       this.refreshFrame = null;
     }
 
@@ -104,8 +102,7 @@ export class NativeFileExplorerPatch {
     }
     this.listeners.clear();
 
-    const doc = getActiveDocument();
-    for (const icon of Array.from(doc.querySelectorAll(`.${NATIVE_BUNDLE_ICON_CLASS}`))) {
+    for (const icon of Array.from(doc.querySelectorAll(`.${NATIVE_BUNDLE_TITLE_CLASS} .${NATIVE_BUNDLE_ICON_CLASS}`))) {
       icon.remove();
     }
     for (const element of Array.from(doc.querySelectorAll(`.${NATIVE_BUNDLE_CLASS}, .${NATIVE_BUNDLE_TITLE_CLASS}, .${NATIVE_BUNDLE_TITLE_ACTIVE_CLASS}, .${NATIVE_BUNDLE_CHILDREN_CLASS}`))) {
@@ -117,7 +114,7 @@ export class NativeFileExplorerPatch {
   }
 
   refresh(): void {
-    const doc = getActiveDocument();
+    const { doc } = this.options;
     if (!doc.body) {
       return;
     }
@@ -142,11 +139,17 @@ export class NativeFileExplorerPatch {
     }
 
     for (const [title, listener] of this.listeners) {
-      if (!title.isConnected) {
+      if (!seenTitles.has(title)) {
         title.removeEventListener("click", listener, true);
         this.listeners.delete(title);
       }
     }
+  }
+
+  setBadgeMode(mode: BundleBadgeMode): void {
+    if (mode === this.options.badgeMode) return;
+    this.options.badgeMode = mode;
+    for (const title of this.listeners.keys()) this.updateBundleBadge(title);
   }
 
   handleVaultChange(file: TAbstractFile, oldPath?: string): void {
@@ -171,10 +174,10 @@ export class NativeFileExplorerPatch {
       return;
     }
 
-    this.refreshFrame = window.requestAnimationFrame(() => {
+    this.refreshFrame = this.options.doc.defaultView?.requestAnimationFrame(() => {
       this.refreshFrame = null;
       this.refresh();
-    });
+    }) ?? null;
   }
 
   private markBundleNode(
@@ -236,20 +239,7 @@ export class NativeFileExplorerPatch {
   }
 
   private updateBundleBadge(title: Element): void {
-    const titleEl = title as HTMLElement;
-    titleEl.dataset.documentsBundleLabel = this.options.t("badge.bundle");
-    titleEl.dataset.documentsBundleBadge = this.options.badgeMode;
-
-    if (this.options.badgeMode !== "icon" && this.options.badgeMode !== "icon-left") {
-      removeBundleIconElement(title);
-      return;
-    }
-
-    const icon = ensureBundleIconElement(title, this.options.badgeMode === "icon-left");
-    if (icon.dataset.documentsBundleIcon !== NATIVE_BUNDLE_ICON_ID) {
-      icon.dataset.documentsBundleIcon = NATIVE_BUNDLE_ICON_ID;
-      setIcon(icon, NATIVE_BUNDLE_ICON_ID);
-    }
+    renderBundleBadge(title, this.options.badgeMode, this.options.t("badge.bundle"));
   }
 
   private updateBundleActiveState(title: Element, folderPath: string): void {
@@ -291,10 +281,6 @@ function affectsFileTree(record: MutationRecord, pass: NativeFileExplorerPass): 
   return Array.from(record.addedNodes).some((node) =>
     node.instanceOf(Element) && (node.matches(pass.folderSelector) || node.querySelector(pass.folderSelector))
   );
-}
-
-function getActiveDocument(): Document {
-  return activeDocument;
 }
 
 function getNativeFileExplorerPass(): NativeFileExplorerPass {
@@ -341,40 +327,13 @@ function getFolderChildrenElement(node: Element, pass: NativeFileExplorerPass): 
   return node.querySelector(pass.childrenSelector);
 }
 
-function ensureBundleIconElement(title: Element, onLeft: boolean): HTMLElement {
-  let icon = getBundleIconElement(title);
-  if (!icon) {
-    icon = (title.ownerDocument ?? getActiveDocument()).createElement("span");
-    icon.classList.add(NATIVE_BUNDLE_ICON_CLASS);
-    icon.setAttribute("aria-hidden", "true");
-  }
-
-  const slot = onLeft ? Array.from(title.children).find(child => child.matches(FOLDER_ICON_SELECTOR)) : null;
-  if (onLeft && !slot) {
-    // Some tree rows mount before Obsidian adds the folder icon.
-    if (title.firstElementChild !== icon) title.prepend(icon);
-  } else {
-    const parent = slot ?? title;
-    if (icon.parentElement !== parent) parent.appendChild(icon);
-  }
-  return icon;
-}
-
-function removeBundleIconElement(title: Element): void {
-  getBundleIconElement(title)?.remove();
-}
-
-function getBundleIconElement(title: Element): HTMLElement | null {
-  return title.querySelector(`.${NATIVE_BUNDLE_ICON_CLASS}`);
-}
-
 function shouldLetNativeFolderClickContinue(event: MouseEvent): boolean {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
     return true;
   }
 
-  const target = event.target instanceof Element ? event.target : null;
-  const folderIcon = target?.closest(FOLDER_ICON_SELECTOR);
+  const target = event.targetNode;
+  const folderIcon = target?.instanceOf(Element) && target.closest(FOLDER_ICON_SELECTOR);
   return Boolean(folderIcon && !getBundleIconElement(folderIcon));
 }
 

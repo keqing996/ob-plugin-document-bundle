@@ -99,7 +99,7 @@ Documents Bundle reviews local attachment links, copies the files into `assets/`
 
 - **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder.
 - **Enhance native File Explorer** marks bundle folders, hides bundle internals visually, and opens the main document when the bundle title is clicked.
-- **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge.
+- **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge. The example next to the dropdown updates as you choose a style.
 
 ## Mobile Support
 

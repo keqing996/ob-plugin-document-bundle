@@ -1,4 +1,4 @@
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="text"]::after {
+[data-documents-bundle-badge="text"]::after {
   background: var(--background-modifier-hover);
   border: 1px solid var(--background-modifier-border);
   border-radius: 4px;
@@ -21,9 +21,9 @@
   color: var(--text-normal);
 }
 
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="bold"],
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="bold"] .nav-folder-title-content,
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="bold"] .tree-item-inner {
+[data-documents-bundle-badge="bold"],
+[data-documents-bundle-badge="bold"] .nav-folder-title-content,
+[data-documents-bundle-badge="bold"] .tree-item-inner {
   font-weight: 600;
 }
 
@@ -58,26 +58,31 @@
   display: none;
 }
 
-/* Keep the native slot's size and indentation, including those set by themes. */
+/* The native indicator's zero-width character normally gives it a full text line. */
+.documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon) {
+  min-height: 1lh;
+  align-items: center;
+}
+
 .documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon) > :not(.documents-bundle-native-bundle-icon),
 .documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon)::before,
 .documents-bundle-native-bundle-title > :has(> .documents-bundle-native-bundle-icon)::after {
   display: none;
 }
 
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon {
+[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon {
   margin: 0;
   transform: none;
 }
 
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon > svg.svg-icon {
+[data-documents-bundle-badge="icon-left"] .documents-bundle-native-bundle-icon > svg.svg-icon {
   width: 100%;
   height: 100%;
   stroke-width: 2;
   transform: none;
 }
 
-.documents-bundle-native-bundle-title[data-documents-bundle-badge="icon-left"] > .documents-bundle-native-bundle-icon {
+[data-documents-bundle-badge="icon-left"] > .documents-bundle-native-bundle-icon {
   margin-inline-end: var(--size-4-1);
 }
 
@@ -85,6 +90,31 @@
 .documents-bundle-native-bundle > .tree-item-children,
 .documents-bundle-native-bundle-children {
   display: none;
+}
+
+.documents-bundle-preview-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.documents-bundle-badge-preview {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  padding: var(--size-2-1) var(--size-4-2);
+  padding-inline-start: var(--size-4-6);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--nav-item-color);
+  font-size: var(--nav-item-size);
+  line-height: var(--line-height-tight);
+}
+
+.documents-bundle-badge-preview[data-documents-bundle-badge="icon-left"] > .documents-bundle-native-bundle-icon {
+  position: absolute;
+  inset-inline-start: var(--size-4-1);
 }
 
 .documents-bundle-migration-modal .setting-item {

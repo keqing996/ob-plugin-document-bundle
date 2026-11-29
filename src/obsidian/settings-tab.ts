@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import DocumentsBundlePlugin from "../main";
 import type { BundleBadgeMode } from "../types";
+import { renderBundleBadge } from "./bundle-badge";
 
 export class DocumentsBundleSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: DocumentsBundlePlugin) {
@@ -43,21 +44,28 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
           });
       });
 
-    new Setting(containerEl)
+    const badgeSetting = new Setting(containerEl)
       .setName(this.plugin.t("settings.bundleBadgeMode.name"))
-      .setDesc(this.plugin.t("settings.bundleBadgeMode.desc"))
-      .addDropdown((dropdown) => {
-        dropdown
-          .addOption("none", this.plugin.t("settings.bundleBadgeMode.none"))
-          .addOption("icon-left", this.plugin.t("settings.bundleBadgeMode.iconLeft"))
-          .addOption("icon", this.plugin.t("settings.bundleBadgeMode.iconRight"))
-          .addOption("bold", this.plugin.t("settings.bundleBadgeMode.bold"))
-          .addOption("text", this.plugin.t("settings.bundleBadgeMode.text"))
-          .setValue(this.plugin.settings.bundleBadgeMode)
-          .onChange(async (value) => {
-            this.plugin.settings.bundleBadgeMode = value as BundleBadgeMode;
-            await this.plugin.saveSettings();
-          });
-      });
+      .setDesc(this.plugin.t("settings.bundleBadgeMode.preview"));
+    badgeSetting.descEl.addClass("documents-bundle-preview-line");
+    const preview = badgeSetting.descEl.createSpan({ cls: "documents-bundle-badge-preview" });
+    preview.createSpan({ text: this.plugin.t("settings.bundleBadgeMode.sampleTitle") });
+    const updatePreview = () => renderBundleBadge(preview, this.plugin.settings.bundleBadgeMode, this.plugin.t("badge.bundle"));
+    updatePreview();
+
+    badgeSetting.addDropdown((dropdown) => {
+      dropdown
+        .addOption("none", this.plugin.t("settings.bundleBadgeMode.none"))
+        .addOption("icon-left", this.plugin.t("settings.bundleBadgeMode.iconLeft"))
+        .addOption("icon", this.plugin.t("settings.bundleBadgeMode.iconRight"))
+        .addOption("bold", this.plugin.t("settings.bundleBadgeMode.bold"))
+        .addOption("text", this.plugin.t("settings.bundleBadgeMode.text"))
+        .setValue(this.plugin.settings.bundleBadgeMode)
+        .onChange(async (value) => {
+          this.plugin.settings.bundleBadgeMode = value as BundleBadgeMode;
+          updatePreview();
+          await this.plugin.saveSettings();
+        });
+    });
   }
 }

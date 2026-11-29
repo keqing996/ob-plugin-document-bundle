@@ -31,7 +31,7 @@ export default class DocumentsBundlePlugin extends Plugin {
   settings: DocumentsBundleSettings = DEFAULT_SETTINGS;
   private fs!: ObsidianBundleFileSystem;
   private bundleRename?: BundleRename;
-  private nativeFileExplorerPatch: NativeFileExplorerPatch | null = null;
+  private readonly nativeFileExplorers = new Map<Document, NativeFileExplorerPatch>();
 
   t(key: TranslationKey, vars?: TranslationVars): string {
     const language = typeof getLanguage === "function" ? getLanguage() : "en";
@@ -105,7 +105,7 @@ export default class DocumentsBundlePlugin extends Plugin {
 
     this.addSettingTab(new DocumentsBundleSettingTab(this.app, this));
 
-    this.enableNativeFileExplorerPatch();
+    this.syncNativeFileExplorers();
 
     this.bundleRename = new BundleRename(
       this.app,
@@ -118,16 +118,22 @@ export default class DocumentsBundlePlugin extends Plugin {
       this.addFileMenuItems(menu, file);
     }));
 
-    this.app.workspace.onLayoutReady(() => this.nativeFileExplorerPatch?.resetBundleCache());
-    this.registerEvent(this.app.vault.on("create", (file) => this.nativeFileExplorerPatch?.handleVaultChange(file)));
-    this.registerEvent(this.app.vault.on("delete", (file) => this.nativeFileExplorerPatch?.handleVaultChange(file)));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.syncNativeFileExplorers()));
+    this.app.workspace.onLayoutReady(() => {
+      for (const patch of this.nativeFileExplorers.values()) patch.resetBundleCache();
+    });
+    const updateFileTree = (file: TAbstractFile, oldPath?: string) => {
+      for (const patch of this.nativeFileExplorers.values()) patch.handleVaultChange(file, oldPath);
+    };
+    this.registerEvent(this.app.vault.on("create", (file) => updateFileTree(file)));
+    this.registerEvent(this.app.vault.on("delete", (file) => updateFileTree(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      this.nativeFileExplorerPatch?.handleVaultChange(file, oldPath);
+      updateFileTree(file, oldPath);
       void this.handleVaultRename(file, oldPath);
     }));
 
     this.registerEvent(this.app.workspace.on("file-open", () => {
-      this.nativeFileExplorerPatch?.scheduleRefresh();
+      this.refreshNativeFileExplorerPatch();
     }));
 
     this.registerEvent(this.app.workspace.on("editor-paste", (event, editor, view) => {
@@ -164,13 +170,13 @@ export default class DocumentsBundlePlugin extends Plugin {
   }
 
   onunload(): void {
-    this.nativeFileExplorerPatch?.disable();
-    this.nativeFileExplorerPatch = null;
+    for (const patch of this.nativeFileExplorers.values()) patch.disable();
+    this.nativeFileExplorers.clear();
   }
 
   async saveSettings(): Promise<void> {
+    this.syncNativeFileExplorers();
     await this.saveData(this.settings);
-    this.enableNativeFileExplorerPatch();
   }
 
   async pathExists(path: string): Promise<boolean> {
@@ -775,26 +781,44 @@ export default class DocumentsBundlePlugin extends Plugin {
     return { bundles, markdownFiles, incompleteCandidates };
   }
 
-  private enableNativeFileExplorerPatch(): void {
-    this.nativeFileExplorerPatch?.disable();
-    this.nativeFileExplorerPatch = null;
-
-    if (!this.settings.enhanceNativeFileExplorer) {
-      return;
+  private syncNativeFileExplorers(): void {
+    const documents = new Set<Document>();
+    if (this.settings.enhanceNativeFileExplorer) {
+      const workspace = this.app.workspace;
+      documents.add(workspace.containerEl.ownerDocument);
+      for (const leaf of workspace.getLeavesOfType("file-explorer")) {
+        documents.add(leaf.view.containerEl.ownerDocument);
+      }
     }
 
-    this.nativeFileExplorerPatch = new NativeFileExplorerPatch({
-      app: this.app,
-      attachmentFolderName: BUNDLE_ASSETS_FOLDER_NAME,
-      badgeMode: this.settings.bundleBadgeMode,
-      openBundle: (folderPath) => this.openBundle(folderPath),
-      t: this.t.bind(this)
-    });
-    this.nativeFileExplorerPatch.enable();
+    for (const [doc, patch] of this.nativeFileExplorers) {
+      if (!documents.has(doc)) {
+        patch.disable();
+        this.nativeFileExplorers.delete(doc);
+      }
+    }
+
+    for (const doc of documents) {
+      const existing = this.nativeFileExplorers.get(doc);
+      if (existing) {
+        existing.setBadgeMode(this.settings.bundleBadgeMode);
+        continue;
+      }
+      const patch = new NativeFileExplorerPatch({
+        doc,
+        app: this.app,
+        attachmentFolderName: BUNDLE_ASSETS_FOLDER_NAME,
+        badgeMode: this.settings.bundleBadgeMode,
+        openBundle: (folderPath) => this.openBundle(folderPath),
+        t: this.t.bind(this)
+      });
+      this.nativeFileExplorers.set(doc, patch);
+      patch.enable();
+    }
   }
 
   refreshNativeFileExplorerPatch(): void {
-    this.nativeFileExplorerPatch?.scheduleRefresh();
+    for (const patch of this.nativeFileExplorers.values()) patch.scheduleRefresh();
   }
 
   private resolveObsidianAttachmentTarget(input: AttachmentLinkResolveInput): string | null {

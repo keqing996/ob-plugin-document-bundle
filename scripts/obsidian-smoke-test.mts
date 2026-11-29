@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 
 const projectRoot = resolve(import.meta.dirname, "..");
 const vaultRoot = resolve(projectRoot, "test-vault");
@@ -50,6 +50,10 @@ try {
 async function prepareIsolatedUserData(): Promise<void> {
   await removeWithRetry(userDataDir);
   await mkdir(userDataDir, { recursive: true });
+  const updatePackage = process.env.OBSIDIAN_UPDATE_ASAR;
+  if (updatePackage) {
+    await copyFile(updatePackage, resolve(userDataDir, basename(updatePackage)));
+  }
   await writeFile(
     resolve(userDataDir, "obsidian.json"),
     JSON.stringify({
@@ -321,32 +325,100 @@ async function verifyPlugin(client: DevToolsClient): Promise<any> {
       const rect = element.getBoundingClientRect();
       return rect.left + rect.width / 2;
     };
-    plugin.settings.bundleBadgeMode = 'text';
-    await plugin.saveSettings();
+    const checkPreview = (select) => {
+      const mode = select.value;
+      const preview = select.closest('.setting-item').querySelector('.documents-bundle-badge-preview');
+      assert(preview?.dataset.documentsBundleBadge === mode, 'Preview did not match dropdown: ' + mode);
+      const name = preview.querySelector('span:not(' + badgeSelector + ')');
+      const icon = preview.querySelector(badgeSelector);
+      const nameRect = name.getBoundingClientRect();
+      assert(nameRect.width > 0 && name.textContent.trim(), 'Preview name was missing.');
+      if (mode === 'icon-left' || mode === 'icon') {
+        const rect = icon?.getBoundingClientRect();
+        assert(rect?.width > 0 && (mode === 'icon-left' ? rect.right <= nameRect.left : rect.left >= nameRect.right), 'Preview icon was on the wrong side: ' + mode);
+      } else {
+        assert(!icon, 'Unexpected package icon in preview: ' + mode);
+      }
+      const win = preview.ownerDocument.defaultView;
+      assert((win.getComputedStyle(preview, '::after').content === '"Bundle"') === (mode === 'text'), 'Incorrect text badge in preview: ' + mode);
+      assert((Number(win.getComputedStyle(name).fontWeight) >= 600) === (mode === 'bold'), 'Incorrect preview font weight: ' + mode);
+    };
+    const chooseBadge = async (mode) => {
+      app.setting.open();
+      app.setting.openTabById('documents-bundle');
+      const badgeSelect = () => app.setting.activeTab?.containerEl.querySelector('select:has(option[value="icon-left"])');
+      await waitForTree(() => badgeSelect()?.isConnected, 'Could not find the badge dropdown in Settings.');
+      const select = badgeSelect();
+      const settingsDoc = select.ownerDocument;
+      settingsDoc.defaultView.focus();
+      await waitForTree(() => activeDocument === settingsDoc, 'Settings did not gain focus.');
+      checkPreview(select);
+      select.value = mode;
+      select.dispatchEvent(new select.ownerDocument.defaultView.Event('change', { bubbles: true }));
+      checkPreview(select);
+      await waitForTree(() => markedExistingTitle()?.dataset.documentsBundleBadge === mode, 'Files pane did not update from Settings: ' + mode);
+      app.setting.close();
+    };
+
+    await chooseBadge('none');
+    await chooseBadge('text');
     const textBadge = getComputedStyle(markedExistingTitle(), '::after');
     assert(textBadge.content === '"Bundle"' && textBadge.display !== 'none' && textBadge.visibility === 'visible', 'Text mode did not render the Bundle label.');
 
-    plugin.settings.bundleBadgeMode = 'bold';
-    await plugin.saveSettings();
+    // The settings modal can belong to a different window than the Files pane.
+    const popout = app.workspace.getLeaf('window');
+    try {
+      await popout.openFile(file('Standalone.md'));
+      const win = popout.view.containerEl.ownerDocument.defaultView;
+      win.focus();
+      await waitForTree(() => activeDocument === win.document, 'Popout did not gain focus.');
+      await chooseBadge('bold');
+    } finally {
+      popout.detach();
+      window.focus();
+    }
+    await waitForTree(() => activeDocument === document, 'Main window did not regain focus.');
     assert(Number(getComputedStyle(rowLabel(markedExistingTitle())).fontWeight) >= 600, 'Bold mode did not render a bold bundle name.');
 
-    plugin.settings.bundleBadgeMode = 'icon-left';
-    await plugin.saveSettings();
+    const clickRow = async (getElement) => {
+      // The virtual list animates a newly expanded row before it can receive clicks.
+      let hit;
+      await waitForTree(() => {
+        const element = getElement();
+        if (!element) return false;
+        const rect = element.getBoundingClientRect();
+        hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return rect.height > 0 && hit && element.contains(hit);
+      }, 'File tree row did not become clickable: ' + getElement()?.outerHTML?.slice(0, 160));
+      hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    };
+    await clickRow(() => rowLabel(regularFolderNode.querySelector('.nav-folder-title')));
+    await clickRow(() => document.querySelector('.nav-file-title[data-path="Regular Folder/Loose Note.md"]'));
+    await waitForTree(() => app.workspace.getActiveFile()?.path === 'Regular Folder/Loose Note.md', 'Normal file did not open after closing Settings.');
+
+    await chooseBadge('icon-left');
     const leftTitle = markedExistingTitle();
     const leftBadge = leftTitle.querySelector(badgeSelector);
     assert(leftBadge?.parentElement.matches('.tree-item-icon'), 'Left badge did not use the native folder icon slot.');
     assert(leftBadge.getBoundingClientRect().width > 0 && Math.abs(centerX(leftBadge) - centerX(regularSlot)) < 1, 'Left badge did not align with the sibling folder icon.');
     assert(Math.abs(rowLabel(leftTitle).getBoundingClientRect().left - rowLabel(regularTitle).getBoundingClientRect().left) < 1, 'Left badge shifted the bundle name.');
-    leftBadge.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const centerY = element => {
+      const rect = element.getBoundingClientRect();
+      return rect.y + rect.height / 2;
+    };
+    const checkBadgeHeight = () => assert(Math.abs(centerY(leftBadge) - centerY(rowLabel(leftTitle))) < 1, 'Left badge was not centered on the text line.');
+    checkBadgeHeight();
+    leftTitle.style.lineHeight = '2';
+    try { checkBadgeHeight(); } finally { leftTitle.style.removeProperty('line-height'); }
+    await clickRow(() => markedExistingTitle()?.querySelector(badgeSelector));
     await waitForTree(() => window.app.workspace.getActiveFile()?.path === 'Existing Bundle/Existing Bundle.md', 'Clicking the left badge did not open the bundle.');
 
     await window.app.workspace.getLeaf(false).openFile(vault.getFileByPath('Standalone.md'));
-    plugin.settings.bundleBadgeMode = 'icon';
-    await plugin.saveSettings();
+    await chooseBadge('icon');
     const titleForOpen = markedExistingTitle();
     const rightBadge = titleForOpen.querySelector(badgeSelector);
     assert(titleForOpen.querySelectorAll(badgeSelector).length === 1 && rightBadge.getBoundingClientRect().left >= rowLabel(titleForOpen).getBoundingClientRect().right - 1, 'Right badge did not appear after the name.');
-    titleForOpen.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await clickRow(markedExistingTitle);
     await sleep(750);
     const clickOpenedExisting = window.app.workspace.getActiveFile()?.path === 'Existing Bundle/Existing Bundle.md';
     const activeExistingBundleTitle = [...document.querySelectorAll('.documents-bundle-native-bundle-title')]
