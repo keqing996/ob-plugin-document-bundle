@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.2 · 2026-11-30
+
+### 更新日志
+
+- 在同一仓库的文档包之间复制或剪切图文时，粘贴会将嵌入的本地图片复制到目标包的 `assets/` 并更新链接。编辑视图支持复制和剪切，阅读视图也支持复制。此功能沿用「接管文档包内的附件粘贴与拖入」开关。
+- 剪切会移除源笔记中的选中段落。原图保留在源包里，其他引用和撤销剪切都可以继续使用它。
+- 目标包中同名且内容相同的图片会被复用，同名但内容不同的图片会自动加编号。若某张图片复制失败，正文仍会粘贴，并保留指向该源图的链接。
+
+适用于 Obsidian 1.8.7 及以上版本。
+
+### Changes
+
+- Copy or cut a passage between bundles in the same vault. Pasting copies embedded local images into the destination’s `assets/` folder and updates their links. Copy is available in editing and reading views. Cut is available in the editor. Both use the existing **Handle pasted and dropped attachments in bundles** setting.
+- Cutting removes the selected passage. Its original images stay in the source bundle so other references and undo still work.
+- Pasting reuses identical images with the same name and adds a numbered suffix when the contents differ. If an image cannot be copied, the passage still pastes with a link to the source image.
+
+Requires Obsidian 1.8.7 or later.
+
 ## 1.2.1 · 2026-11-29
 
 ### 更新日志

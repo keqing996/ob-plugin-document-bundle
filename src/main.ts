@@ -1,3 +1,4 @@
+import { BundleClipboard } from "./obsidian/bundle-clipboard";
 import { BundleCovers } from "./obsidian/bundle-covers";
 import { getLanguage, MarkdownView, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
 import { getBundleInfoFromFolderPath, getBundleInfoFromMainFilePath, isBundleFolderSnapshot, type BundleFolderChildSnapshot } from "./core/bundle";
@@ -139,11 +140,13 @@ export default class DocumentsBundlePlugin extends Plugin {
       this.refreshNativeFileExplorerPatch();
     }));
 
+    const clipboard = new BundleClipboard(this);
     this.registerEvent(this.app.workspace.on("editor-paste", (event, editor, view) => {
       if (event.defaultPrevented) {
         return;
       }
       if (view instanceof MarkdownView) {
+        if (clipboard.handlePaste(event, view)) return;
         const target = getPasteAttachmentTarget(this, event, view);
         if (!target) {
           return;

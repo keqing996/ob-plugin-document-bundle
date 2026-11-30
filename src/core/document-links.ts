@@ -1,4 +1,4 @@
-import { dirname, extname, joinVaultPath, normalizeVaultPath } from "./path";
+import { dirname, extname, joinVaultPath, normalizeDotSegments, toRelativeMarkdownTarget } from "./path";
 
 export interface DocumentLinkRewriteResult {
   updatedContent: string;
@@ -84,20 +84,6 @@ function resolveMarkdownPath(noteDir: string, path: string): string {
   return normalizeDotSegments(joinVaultPath(noteDir, decoded));
 }
 
-function toRelativeMarkdownTarget(noteDir: string, targetPath: string): string {
-  const fromParts = normalizeVaultPath(noteDir).split("/").filter(Boolean);
-  const toParts = normalizeVaultPath(targetPath).split("/").filter(Boolean);
-
-  while (fromParts.length > 0 && toParts.length > 0 && fromParts[0] === toParts[0]) {
-    fromParts.shift();
-    toParts.shift();
-  }
-
-  const relativeParts = [...fromParts.map(() => ".."), ...toParts];
-  const relativePath = relativeParts.join("/");
-  return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
-}
-
 function applyReplacements(content: string, replacements: Array<{ start: number; end: number; value: string }>): string {
   let updated = content;
   for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
@@ -140,20 +126,4 @@ function decodeLinkTarget(target: string): string {
   } catch {
     return target;
   }
-}
-
-function normalizeDotSegments(path: string): string {
-  const segments: string[] = [];
-  for (const segment of normalizeVaultPath(path).split("/")) {
-    if (segment.length === 0 || segment === ".") {
-      continue;
-    }
-    if (segment === "..") {
-      segments.pop();
-    } else {
-      segments.push(segment);
-    }
-  }
-
-  return segments.join("/");
 }

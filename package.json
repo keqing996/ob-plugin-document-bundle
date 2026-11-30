@@ -1,6 +1,6 @@
 {
   "name": "documents-bundle",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "An Obsidian plugin for self-contained Markdown document bundles.",
   "main": "main.js",
   "scripts": {
@@ -35,6 +35,9 @@
   "author": "kq996",
   "license": "MIT",
   "devDependencies": {
+    "@codemirror/state": "6.5.0",
+    "@codemirror/view": "6.38.6",
+    "@lezer/markdown": "^1.8.3",
     "@types/node": "^24.0.0",
     "@typescript-eslint/parser": "^8.61.1",
     "esbuild": "^0.28.1",

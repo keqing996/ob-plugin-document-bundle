@@ -108,6 +108,8 @@ When the active editor is a bundle's main document, pasted and dropped files are
 [contract.pdf](./assets/contract.pdf)
 ```
 
+Copy or cut a passage from one bundle and paste it into another in the same vault to copy its embedded local images into the destination’s `assets/` folder. Cutting removes the selected text. The source keeps its image files so other references and undo still work. Matching files are reused, and different images with the same name receive a numbered suffix. Web images keep their URLs. This follows the **Handle pasted and dropped attachments in bundles** setting.
+
 Normal notes are left alone. If the current file is not a bundle main document, Obsidian handles paste and drop as usual.
 
 ![Paste an image into the note body and find it in the bundle’s assets folder](images/paste-attachment.gif)

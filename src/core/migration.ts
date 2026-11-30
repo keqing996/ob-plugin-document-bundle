@@ -1,6 +1,6 @@
 import type { BundleInfo } from "../types";
 import type { Translate, TranslationKey } from "../i18n";
-import { basename, dirname, encodeMarkdownPath, extname, joinVaultPath, normalizeVaultPath } from "./path";
+import { basename, dirname, encodeMarkdownPath, extname, joinVaultPath, normalizeDotSegments, normalizeVaultPath } from "./path";
 
 export type LinkKind = "markdown" | "wiki";
 
@@ -469,20 +469,4 @@ function decodeLinkTarget(target: string): string {
   } catch {
     return target;
   }
-}
-
-function normalizeDotSegments(path: string): string {
-  const segments: string[] = [];
-  for (const segment of normalizeVaultPath(path).split("/")) {
-    if (segment.length === 0 || segment === ".") {
-      continue;
-    }
-    if (segment === "..") {
-      segments.pop();
-    } else {
-      segments.push(segment);
-    }
-  }
-
-  return segments.join("/");
 }

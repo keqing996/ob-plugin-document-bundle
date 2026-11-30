@@ -41,6 +41,7 @@ try {
     await client.send("Runtime.enable");
     await waitForPluginLoad(client);
     const result = await verifyPlugin(client);
+    await verifyCrossBundlePaste(client);
     const bundleRenames = await verifyBundleRenameLinks(client);
     await client.send("Network.enable");
     await client.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -97,7 +98,7 @@ try {
     await sleep(100);
     originals.close();
     assert(canceled, "Turning off covers did not abort the original HTTP transfer");
-    console.log(JSON.stringify({ ...result, bundleRenames, covers, mobileCovers: true, originalSaveAndCancel: true }, null, 2));
+    console.log(JSON.stringify({ ...result, crossBundlePaste: true, bundleRenames, covers, mobileCovers: true, originalSaveAndCancel: true }, null, 2));
   } finally {
     client.ws.close();
   }
@@ -1211,6 +1212,193 @@ async function verifyMobileCovers(client: DevToolsClient): Promise<void> {
     if ([...document.querySelectorAll('.menu-item')].some(el=>[p.t('cover.edit'),p.t('cover.addCover')].includes(el.textContent.trim()))) throw Error('Disabled mobile cover action in menu');
     if (app.metadataCache.getFileCache(note)?.frontmatter?.['bundle-cover']!==url ||
       app.vault.getFolderByPath('Mobile example/assets').children.length!==1) throw Error('Canceled download changed the note or assets');
+  })()`);
+}
+
+async function verifyCrossBundlePaste(client: DevToolsClient): Promise<void> {
+  await evaluate(client, `(async () => {
+    const { vault, workspace, metadataCache } = app;
+    const plugin = app.plugins.plugins['documents-bundle'];
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    const wait = async (condition, message) => {
+      for (let i = 0; i < 120; i++) {
+        if (condition()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw Error(message);
+    };
+    const text = 'Caption ![first](./assets/photo%20one.png "title") and ![[./assets/photo one.png|200]].';
+    const imported = text.replaceAll('photo%20one.png', 'photo%20one-1.png').replaceAll('photo one.png', 'photo one-1.png');
+    await vault.createFolder('Clipboard A/assets');
+    await vault.createFolder('Clipboard B/assets');
+    const source = await vault.create('Clipboard A/Clipboard A.md', text);
+    const dest = await vault.create('Clipboard B/Clipboard B.md', 'Before');
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+    const different = png.slice().reverse();
+    const original = await vault.createBinary('Clipboard A/assets/photo one.png', png.buffer);
+    const other = await vault.createBinary('Clipboard B/assets/photo one.png', different.buffer);
+    const leaf = workspace.getLeaf('tab');
+    await leaf.openFile(source);
+    const editorOf = () => leaf.view.editor;
+    const cm = () => leaf.view.contentEl.querySelector('.markdown-source-view .cm-content');
+    const copy = (target, data) => target.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data }));
+    const paste = (data) => cm().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    editorOf().focus();
+    editorOf().setSelection({line: 0, ch: 0}, {line: 0, ch: text.length});
+    const data = new DataTransfer();
+    copy(cm(), data);
+    check(data.getData('text/plain') === text && data.getData('application/x-obsidian-document-bundle'), 'Editor copy lost text or source identity: ' + data.types);
+    await leaf.openFile(dest);
+    editorOf().focus();
+    editorOf().setCursor({line: 0, ch: 6});
+    paste(data);
+    await wait(() => editorOf().getValue() === 'Before' + imported, 'Cross-bundle paste lost formatting or used the wrong same-name image: ' + editorOf().getValue());
+    editorOf().undo();
+    check(editorOf().getValue() === 'Before', 'Undo should remove the entire paragraph');
+    editorOf().redo();
+    paste(data);
+    await wait(() => editorOf().getValue() === 'Before' + imported + imported, 'Repeated paste lost content');
+    const copied = vault.getFileByPath('Clipboard B/assets/photo one-1.png');
+    check(copied && vault.getFolderByPath('Clipboard B/assets').children.length === 2, 'Expected one new physical image after two pastes');
+    for (const [file, bytes] of [[original,String(png)],[other,String(different)],[copied,String(png)]]) {
+      check(String(new Uint8Array(await vault.readBinary(file))) === bytes, 'Wrong image bytes for ' + file.path);
+    }
+    await leaf.view.save();
+    await new Promise(resolve => metadataCache.onCleanCache(resolve));
+    const refs = metadataCache.getFileCache(dest).embeds;
+    check(refs.length === 4 && refs.every(ref => metadataCache.getFirstLinkpathDest(ref.link,dest.path) === copied), 'Obsidian failed to resolve the rewritten image links');
+    // A browser that retains only standard clipboard formats can still identify our copy.
+    const standard = new DataTransfer();
+    for (const type of ['text/plain','text/html']) standard.setData(type, data.getData(type));
+    editorOf().setValue('');
+    paste(standard);
+    await wait(() => editorOf().getValue() === imported, 'Standard HTML clipboard fallback lost the image');
+
+    // The original insert position survives caret movement and an unrelated edit while copying.
+    let resumeRead;
+    const readBinary = vault.readBinary;
+    vault.readBinary = async function(file) {
+      if (file === original) await new Promise(resolve => { resumeRead = resolve; });
+      return readBinary.call(this, file);
+    };
+    try {
+      editorOf().setValue('abcd');
+      editorOf().setCursor({line:0, ch:2});
+      paste(data);
+      await wait(() => resumeRead, 'The paste never started reading the source');
+      editorOf().setCursor({line:0, ch:0});
+      editorOf().replaceSelection('x');
+      resumeRead();
+      await wait(() => editorOf().getValue() === 'xab' + imported + 'cd', 'Async paste used the new caret position');
+      check(editorOf().getCursor().ch === 1, 'Async paste moved the caret away from the later edit');
+    } finally { vault.readBinary = readBinary; }
+
+    // A failed copy pastes the original paragraph with working links back to its source.
+    vault.readBinary = function(file) {
+      if (file === original) throw Error('Simulated read error');
+      return readBinary.call(this, file);
+    };
+    try {
+      editorOf().setValue('');
+      paste(data);
+      await wait(() => editorOf().getValue().includes('../Clipboard%20A/assets/photo%20one.png'), 'Copy failure lost the paragraph or broke its image');
+      check(editorOf().getValue().includes('![[../Clipboard A/assets/photo one.png|200]]'), 'Wiki fallback lost image size or source path');
+    } finally { vault.readBinary = readBinary; }
+
+    // Close the destination while creating its first image. No text should land in the next note.
+    await vault.createFolder('Clipboard C');
+    const abandoned = await vault.create('Clipboard C/Clipboard C.md', 'Original text');
+    await leaf.openFile(abandoned);
+    const createBinary = vault.createBinary;
+    let finishCreate;
+    vault.createBinary = async function(path, bytes) {
+      if (path.startsWith('Clipboard C/')) await new Promise(resolve => { finishCreate = resolve; });
+      return createBinary.call(this, path, bytes);
+    };
+    try {
+      paste(data);
+      await wait(() => finishCreate, 'The pending paste did not start');
+      await leaf.openFile(source);
+      finishCreate();
+      await leaf.openFile(dest);
+      editorOf().setValue('');
+      paste(data);
+      await wait(() => editorOf().getValue() === imported, 'Next paste after closing the note did not finish');
+      check((await vault.read(abandoned)) === 'Original text' && (await vault.read(source)) === text, 'Closing the destination changed a different document');
+      check(!vault.getFileByPath('Clipboard C/assets/photo one.png'), 'Canceled paste left a new image behind');
+    } finally { vault.createBinary = createBinary; }
+    plugin.settings.handleBundleAttachments = false;
+    try {
+      const disabled = new ClipboardEvent('paste', {cancelable:true,clipboardData:data});
+      workspace.trigger('editor-paste', disabled, editorOf(), leaf.view);
+      check(!disabled.defaultPrevented, 'Disabled setting intercepted a snippet');
+    } finally { plugin.settings.handleBundleAttachments = true; }
+
+    // Cut uses the editor selection before native deletion. Leave the source open for undo.
+    const retained = 'Another reference: ![[./assets/photo one.png]].';
+    const beforeCut = retained + '\\n' + text + '\\nTail';
+    await vault.createFolder('Cut source/assets');
+    const cutOriginal = await vault.createBinary('Cut source/assets/photo one.png', png.buffer);
+    const cutSource = await vault.create('Cut source/Cut source.md', beforeCut);
+    await leaf.openFile(cutSource);
+    editorOf().focus();
+    editorOf().setSelection({line:1, ch:0}, {line:1, ch:text.length});
+    const cut = new DataTransfer();
+    cm().dispatchEvent(new ClipboardEvent('cut', {bubbles:true, cancelable:true, clipboardData:cut}));
+    check(editorOf().getValue() === retained + '\\n\\nTail', 'Cut did not remove exactly the selected text');
+    check(cut.getData('text/plain') === text && cut.getData('application/x-obsidian-document-bundle'), 'Cut lost the source of its images');
+    check(vault.getFileByPath(cutOriginal.path) === cutOriginal, 'Cut removed an image still used by the source');
+
+    await vault.createFolder('Cut target');
+    const cutTarget = await vault.create('Cut target/Cut target.md', '');
+    const cutLeaf = workspace.getLeaf('tab');
+    await cutLeaf.openFile(cutTarget);
+    cutLeaf.view.editor.focus();
+    cutLeaf.view.contentEl.querySelector('.cm-content').dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true, clipboardData:cut}));
+    await wait(() => cutLeaf.view.editor.getValue() === text, 'The cut paragraph did not paste correctly');
+    const cutImage = vault.getFileByPath('Cut target/assets/photo one.png');
+    check(cutImage && String(new Uint8Array(await vault.readBinary(cutImage))) === String(png), 'Cut and paste did not create an independent image');
+    await cutLeaf.view.save();
+    await new Promise(resolve => metadataCache.onCleanCache(resolve));
+    const cutRefs = metadataCache.getFileCache(cutTarget).embeds;
+    check(cutRefs.length === 2 && cutRefs.every(ref => metadataCache.getFirstLinkpathDest(ref.link, cutTarget.path) === cutImage), 'Cut image links resolved outside the destination');
+
+    await workspace.revealLeaf(leaf);
+    workspace.setActiveLeaf(leaf, {focus:true});
+    editorOf().undo();
+    check(editorOf().getValue() === beforeCut && vault.getFileByPath(cutOriginal.path) === cutOriginal, 'Undoing a cut did not restore the source paragraph and image');
+    cutLeaf.detach();
+
+    await leaf.openFile(source);
+    const state = leaf.getViewState();
+    await leaf.setViewState({...state, state: {...state.state, mode:'preview'}});
+    const sourceParagraph = () => [...leaf.view.contentEl.querySelectorAll('.markdown-preview-view p')]
+      .find(p => p.textContent.startsWith('Caption') && p.querySelectorAll('.image-embed').length === 2);
+    await wait(sourceParagraph, 'Reading view did not render the source paragraph with both images');
+    const paragraph = sourceParagraph();
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const rendered = new DataTransfer();
+    copy(document.body, rendered);
+    check(rendered.getData('application/x-obsidian-document-bundle'), 'Reading view did not tag the selected passage');
+    await leaf.openFile(dest);
+    await leaf.setViewState({...leaf.getViewState(), state: {...leaf.getViewState().state, mode:'source'}});
+    editorOf().focus();
+    editorOf().setValue('');
+    paste(rendered);
+    await wait(() => editorOf().getValue().includes('photo%20one-1.png'), 'Reading view copy lost its local image: ' + editorOf().getValue());
+    check(editorOf().getValue().includes('Caption') && editorOf().getValue().includes('and'), 'Reading view copy lost surrounding text');
+    await leaf.view.save();
+    const pastedState = leaf.getViewState();
+    await leaf.setViewState({...pastedState, state: {...pastedState.state, mode:'preview'}});
+    await wait(() => {
+      const images = [...leaf.view.contentEl.querySelectorAll('.markdown-preview-view p .image-embed img')];
+      return images.length === 2 && images.every(img => img.complete && img.naturalWidth === 1);
+    }, 'Copied images did not render in the destination');
+    leaf.detach();
   })()`);
 }
 

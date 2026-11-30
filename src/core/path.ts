@@ -11,6 +11,36 @@ export function joinVaultPath(...parts: string[]): string {
   return normalizeVaultPath(parts.filter((part) => part.length > 0).join("/"));
 }
 
+export function normalizeDotSegments(path: string): string {
+  const segments: string[] = [];
+  for (const segment of normalizeVaultPath(path).split("/")) {
+    if (segment.length === 0 || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+
+  return segments.join("/");
+}
+
+export function toRelativeMarkdownTarget(noteDir: string, targetPath: string): string {
+  const fromParts = normalizeVaultPath(noteDir).split("/").filter(Boolean);
+  const toParts = normalizeVaultPath(targetPath).split("/").filter(Boolean);
+
+  while (fromParts.length > 0 && toParts.length > 0 && fromParts[0] === toParts[0]) {
+    fromParts.shift();
+    toParts.shift();
+  }
+
+  const relativeParts = [...fromParts.map(() => ".."), ...toParts];
+  const relativePath = relativeParts.join("/");
+  return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
+}
+
 export function dirname(path: string): string {
   const normalized = normalizeVaultPath(path);
   const index = normalized.lastIndexOf("/");
