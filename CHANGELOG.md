@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.3 · 2026-12-12
+
+### 更新日志
+
+- 跨文档包剪切并粘贴成功后，源文档包 `assets/` 中已不再被引用的原附件会自动移入回收站，避免旧文档包残留孤立文件；仍被源笔记正文、封面（`bundle-cover`）或其他笔记引用的附件会自动保留。剪切后的剪贴板内容仍支持继续二次粘贴到其他文档包或粘回原文档包。
+- 编辑视图复制/剪切后新增纯文本兜底匹配，即使使用 `Cmd/Ctrl+Shift+V` 无格式粘贴、系统剪贴板管理工具或移动端剪贴板剥离自定义 MIME 格式，跨文档包粘贴仍能正常转移附件。
+- 扩展跨文档包附件解析范围：除标准 Markdown/Wiki 图片嵌入外，现已支持未编码空格的 Markdown 路径、带 `?` 查询参数与 `#` 锚点的链接、HTML 媒体标签（`<img>`、`<video>`、`<audio>`、`<source>`），以及 PDF、音视频、文档、压缩包等非图片本地附件（嵌入和普通链接均支持）。
+- 修复多项边界场景：支持阅读视图中仅框选单张图片或选区起止位于嵌入块内部、多光标与行级复制、嵌套编辑器与弹出窗口兼容性，并在复制普通笔记或无附件内容时清空旧剪贴板片段。
+
+适用于 Obsidian 1.8.7 及以上版本。
+
+### Changes
+
+- Cutting a passage between bundles now moves unreferenced original attachments in the source bundle’s `assets/` folder to trash after a successful paste, preventing orphaned leftovers. Files still referenced elsewhere in the source note (including `bundle-cover` and frontmatter) or by other notes are preserved, and the clipboard remains usable for subsequent pastes into other bundles or back into the source.
+- Added a plain-text fallback for editor copies and cuts so cross-bundle attachment transfer continues to work with paste-without-formatting (`Cmd/Ctrl+Shift+V`), clipboard managers, and mobile clipboards that strip custom MIME types.
+- Expanded cross-bundle attachment parsing beyond standard image embeds to support unencoded spaces in Markdown paths, query/fragment suffixes, HTML media tags (`<img>`, `<video>`, `<audio>`, `<source>`), and non-image local attachments (such as PDFs, audio, video, and archives, in both embed and regular link syntax).
+- Fixed edge cases including Reading view selections inside a single image/media embed, multi-cursor and linewise copies, nested editors and popout windows, and stale snippet invalidation after copying from normal notes.
+
+Requires Obsidian 1.8.7 or later.
+
 ## 1.2.2 · 2026-11-30
 
 ### 更新日志

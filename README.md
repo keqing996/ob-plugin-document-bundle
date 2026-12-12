@@ -26,6 +26,7 @@ Paste an image, drop a PDF, migrate an old local attachment link, and the file l
 - Adds a local photo or a random Wikimedia Commons cover above a bundle’s title. A network photo can be saved into the bundle for offline use.
 - Converts existing Markdown files into bundle folders.
 - Saves pasted and dropped files into the active bundle's `assets/` folder.
+- Copies or moves local attachments across bundles when copying or cutting passages between bundles.
 - Inserts portable relative Markdown links like `./assets/sketch.png`.
 - Migrates old local attachment links into the bundle and rewrites the note.
 - Keeps bundle folder renames in sync with the main Markdown file.
@@ -108,7 +109,7 @@ When the active editor is a bundle's main document, pasted and dropped files are
 [contract.pdf](./assets/contract.pdf)
 ```
 
-Copy or cut a passage from one bundle and paste it into another in the same vault to copy its embedded local images into the destination’s `assets/` folder. Cutting removes the selected text. The source keeps its image files so other references and undo still work. Matching files are reused, and different images with the same name receive a numbered suffix. Web images keep their URLs. This follows the **Handle pasted and dropped attachments in bundles** setting.
+Copy or cut a passage from one bundle and paste it into another in the same vault to transfer its local attachments (images and other bundled files, across Markdown, Wiki, and HTML media links including paths with unencoded spaces) into the destination’s `assets/` folder. Works across editing views (including multi-cursor, linewise, and plain-text paste such as `Cmd/Ctrl+Shift+V` or clipboard managers that strip custom formats) as well as Reading view copies (including selecting a single image or media embed). Copying keeps the source files; cutting removes the selected text and moves any unreferenced attachments out of the source `assets/` folder (into trash) once pasted, while keeping files still referenced elsewhere in the source note (including its cover) or by other notes. Matching files are reused, and different files with the same name receive a numbered suffix. Web images keep their URLs. This follows the **Handle pasted and dropped attachments in bundles** setting.
 
 Normal notes are left alone. If the current file is not a bundle main document, Obsidian handles paste and drop as usual.
 
@@ -130,7 +131,7 @@ Review the source and destination paths before confirming. The plugin moves the 
 
 - **Enable page covers** is on by default. Turning it off hides existing covers, removes cover actions and skips cover selection on creation. Turning it back on restores existing covers and the saved automatic-cover preference.
 - **Automatically add a network cover when creating a document** appears when page covers are enabled and is off by default. It enables random covers for new bundles. You can manually add or change a network cover with either setting.
-- **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder.
+- **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder, and copies or moves local attachments when pasting passages copied or cut from another bundle.
 - **Enhance native File Explorer** marks bundle folders, hides bundle internals visually, and opens the main document when the bundle title is clicked.
 - **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge. The example next to the dropdown updates as you choose a style.
 

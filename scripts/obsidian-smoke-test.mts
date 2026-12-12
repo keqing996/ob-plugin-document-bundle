@@ -1274,6 +1274,13 @@ async function verifyCrossBundlePaste(client: DevToolsClient): Promise<void> {
     paste(standard);
     await wait(() => editorOf().getValue() === imported, 'Standard HTML clipboard fallback lost the image');
 
+    // Paste without formatting (Cmd+Shift+V) or clipboard managers that strip custom MIME and HTML still copy editor images.
+    const plainOnly = new DataTransfer();
+    plainOnly.setData('text/plain', data.getData('text/plain'));
+    editorOf().setValue('');
+    paste(plainOnly);
+    await wait(() => editorOf().getValue() === imported, 'Plain-text-only paste lost the image');
+
     // The original insert position survives caret movement and an unrelated edit while copying.
     let resumeRead;
     const readBinary = vault.readBinary;
@@ -1369,6 +1376,88 @@ async function verifyCrossBundlePaste(client: DevToolsClient): Promise<void> {
     check(editorOf().getValue() === beforeCut && vault.getFileByPath(cutOriginal.path) === cutOriginal, 'Undoing a cut did not restore the source paragraph and image');
     cutLeaf.detach();
 
+    // Cut when source has no remaining references removes the source file on paste, while allowing repeat & paste-back.
+    await vault.createFolder('Cut empty source/assets');
+    await vault.createFolder('Cut empty target');
+    await vault.createFolder('Cut empty target 2');
+    await vault.createBinary('Cut empty source/assets/cutonly.png', png.buffer);
+    const cutEmptySource = await vault.create('Cut empty source/Cut empty source.md', '![only](./assets/cutonly.png)');
+    const cutEmptyTarget = await vault.create('Cut empty target/Cut empty target.md', '');
+    const cutEmptyTarget2 = await vault.create('Cut empty target 2/Cut empty target 2.md', '');
+    await leaf.openFile(cutEmptySource);
+    editorOf().focus();
+    editorOf().setSelection({line:0, ch:0}, {line:0, ch:29});
+    const cutEmptyData = new DataTransfer();
+    cm().dispatchEvent(new ClipboardEvent('cut', {bubbles:true, cancelable:true, clipboardData:cutEmptyData}));
+    await leaf.openFile(cutEmptyTarget);
+    editorOf().focus();
+    paste(cutEmptyData);
+    await wait(() => vault.getFileByPath('Cut empty target/assets/cutonly.png') && !vault.getFileByPath('Cut empty source/assets/cutonly.png'), 'Cut did not move unreferenced source image');
+    await leaf.openFile(cutEmptyTarget2);
+    editorOf().focus();
+    paste(cutEmptyData);
+    await wait(() => vault.getFileByPath('Cut empty target 2/assets/cutonly.png'), 'Second paste of moved cut snippet failed');
+    check(vault.getFileByPath('Cut empty target/assets/cutonly.png'), 'Second paste disturbed first target image');
+    await leaf.openFile(cutEmptySource);
+    editorOf().focus();
+    paste(cutEmptyData);
+    await wait(() => vault.getFileByPath('Cut empty source/assets/cutonly.png') && editorOf().getValue().includes('./assets/cutonly.png'), 'Pasting cut snippet back into source failed');
+
+    // Cut preserves source file when referenced as bundle-cover frontmatter.
+    await vault.createFolder('Cut cover source/assets');
+    await vault.createBinary('Cut cover source/assets/coverkeep.png', png.buffer);
+    const cutCoverSource = await vault.create('Cut cover source/Cut cover source.md', '---\\nbundle-cover: ./assets/coverkeep.png\\n---\\n![cov](./assets/coverkeep.png)');
+    await leaf.openFile(cutCoverSource);
+    editorOf().focus();
+    editorOf().setSelection({line:3, ch:0}, {line:3, ch:30});
+    const cutCoverData = new DataTransfer();
+    cm().dispatchEvent(new ClipboardEvent('cut', {bubbles:true, cancelable:true, clipboardData:cutCoverData}));
+    await leaf.openFile(cutEmptyTarget);
+    editorOf().focus();
+    editorOf().setValue('');
+    paste(cutCoverData);
+    await wait(() => vault.getFileByPath('Cut empty target/assets/coverkeep.png'), 'Cut cover image did not copy to target');
+    check(vault.getFileByPath('Cut cover source/assets/coverkeep.png'), 'Cut deleted an image still used as bundle-cover');
+
+    // Cut preserves source file when referenced by another note in the vault.
+    await vault.createFolder('Cut shared source/assets');
+    await vault.createBinary('Cut shared source/assets/sharedkeep.png', png.buffer);
+    const cutSharedSource = await vault.create('Cut shared source/Cut shared source.md', '![shared](./assets/sharedkeep.png)');
+    await vault.create('Cut shared ref.md', '![[Cut shared source/assets/sharedkeep.png]]');
+    await new Promise(resolve => metadataCache.onCleanCache(resolve));
+    await leaf.openFile(cutSharedSource);
+    editorOf().focus();
+    editorOf().setSelection({line:0, ch:0}, {line:0, ch:34});
+    const cutSharedData = new DataTransfer();
+    cm().dispatchEvent(new ClipboardEvent('cut', {bubbles:true, cancelable:true, clipboardData:cutSharedData}));
+    await leaf.openFile(cutEmptyTarget);
+    editorOf().focus();
+    editorOf().setValue('');
+    paste(cutSharedData);
+    await wait(() => vault.getFileByPath('Cut empty target/assets/sharedkeep.png'), 'Cut shared image did not copy to target');
+    check(vault.getFileByPath('Cut shared source/assets/sharedkeep.png'), 'Cut deleted an image still referenced by another note');
+
+    // Copying from a normal note invalidates any stale bundle snippet.
+    await leaf.openFile(source);
+    editorOf().focus();
+    editorOf().setSelection({line: 0, ch: 0}, {line: 0, ch: text.length});
+    const beforeNormalCopy = new DataTransfer();
+    copy(cm(), beforeNormalCopy);
+    await leaf.openFile(vault.getFileByPath('Standalone.md'));
+    const origStandalone = editorOf().getValue();
+    editorOf().focus();
+    editorOf().setValue('Plain standalone text');
+    editorOf().setSelection({line: 0, ch: 0}, {line: 0, ch: 21});
+    copy(cm(), new DataTransfer());
+    editorOf().setValue(origStandalone);
+    await leaf.view.save();
+    await leaf.openFile(dest);
+    const staleTest = new DataTransfer();
+    staleTest.setData('text/plain', beforeNormalCopy.getData('text/plain'));
+    const staleEvent = new ClipboardEvent('paste', {cancelable:true, clipboardData:staleTest});
+    workspace.trigger('editor-paste', staleEvent, editorOf(), leaf.view);
+    check(!staleEvent.defaultPrevented, 'Copying from a normal note did not invalidate stale bundle snippet');
+
     await leaf.openFile(source);
     const state = leaf.getViewState();
     await leaf.setViewState({...state, state: {...state.state, mode:'preview'}});
@@ -1398,6 +1487,68 @@ async function verifyCrossBundlePaste(client: DevToolsClient): Promise<void> {
       const images = [...leaf.view.contentEl.querySelectorAll('.markdown-preview-view p .image-embed img')];
       return images.length === 2 && images.every(img => img.complete && img.naturalWidth === 1);
     }, 'Copied images did not render in the destination');
+
+    // Reading view selection strictly inside a single .image-embed still copies the local image.
+    await leaf.openFile(source);
+    await leaf.setViewState({...leaf.getViewState(), state: {...leaf.getViewState().state, mode:'preview'}});
+    await wait(sourceParagraph, 'Reading view did not render source paragraph for single-embed selection');
+    const singleEmbed = sourceParagraph().querySelector('.image-embed');
+    const innerRange = document.createRange();
+    innerRange.selectNodeContents(singleEmbed);
+    selection.removeAllRanges();
+    selection.addRange(innerRange);
+    const singleRendered = new DataTransfer();
+    copy(document.body, singleRendered);
+    check(singleRendered.getData('application/x-obsidian-document-bundle'), 'Reading view single-embed selection was not tagged');
+    await leaf.openFile(dest);
+    await leaf.setViewState({...leaf.getViewState(), state: {...leaf.getViewState().state, mode:'source'}});
+    editorOf().focus();
+    editorOf().setValue('');
+    paste(singleRendered);
+    await wait(() => editorOf().getValue().includes('photo%20one-1.png') && !editorOf().getValue().includes('app://'), 'Reading view single-embed copy lost local image: ' + editorOf().getValue());
+
+    // Unencoded spaces, HTML <img>, and non-image attachments (PDF) are also copied across bundles.
+    await vault.createFolder('Clipboard Syntax/assets');
+    await vault.createFolder('Clipboard Syntax Dest');
+    await vault.createBinary('Clipboard Syntax/assets/photo one.png', png.buffer);
+    await vault.createBinary('Clipboard Syntax/assets/brief.pdf', new TextEncoder().encode('%PDF-1.4').buffer);
+    const syntaxText = 'Unencoded ![usp](./assets/photo one.png) html <img src="./assets/photo one.png" width="40"> pdf [brief](./assets/brief.pdf) ![[./assets/brief.pdf]]';
+    const syntaxSource = await vault.create('Clipboard Syntax/Clipboard Syntax.md', syntaxText);
+    const syntaxDest = await vault.create('Clipboard Syntax Dest/Clipboard Syntax Dest.md', '');
+    await leaf.openFile(syntaxSource);
+    editorOf().focus();
+    editorOf().setSelection({line: 0, ch: 0}, {line: 0, ch: syntaxText.length});
+    const syntaxData = new DataTransfer();
+    copy(cm(), syntaxData);
+    await leaf.openFile(syntaxDest);
+    editorOf().focus();
+    paste(syntaxData);
+    await wait(() => editorOf().getValue().includes('./assets/brief.pdf') && editorOf().getValue().includes('./assets/photo%20one.png'), 'Mixed attachment syntax paste failed: ' + editorOf().getValue());
+    check(vault.getFileByPath('Clipboard Syntax Dest/assets/photo one.png') && vault.getFileByPath('Clipboard Syntax Dest/assets/brief.pdf'), 'Missing copied image or PDF attachment');
+
+    // Multi-cursor selection copy transfers images from every selected range.
+    if (typeof editorOf().setSelections === 'function') {
+      await vault.createFolder('Clipboard Multi/assets');
+      await vault.createFolder('Clipboard Multi Dest');
+      await vault.createBinary('Clipboard Multi/assets/a.png', png.buffer);
+      await vault.createBinary('Clipboard Multi/assets/b.png', different.buffer);
+      const multiSource = await vault.create('Clipboard Multi/Clipboard Multi.md', '![a](./assets/a.png)\\nmiddle\\n![b](./assets/b.png)');
+      const multiDest = await vault.create('Clipboard Multi Dest/Clipboard Multi Dest.md', '');
+      await leaf.openFile(multiSource);
+      editorOf().focus();
+      editorOf().setSelections([
+        { anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 20 } },
+        { anchor: { line: 2, ch: 0 }, head: { line: 2, ch: 20 } }
+      ]);
+      const multiData = new DataTransfer();
+      copy(cm(), multiData);
+      await leaf.openFile(multiDest);
+      editorOf().focus();
+      paste(multiData);
+      await wait(() => editorOf().getValue() === '![a](./assets/a.png)\\n![b](./assets/b.png)', 'Multi-cursor copy failed: ' + editorOf().getValue());
+      check(vault.getFileByPath('Clipboard Multi Dest/assets/a.png') && vault.getFileByPath('Clipboard Multi Dest/assets/b.png'), 'Multi-cursor copy missed an image');
+    }
+
     leaf.detach();
   })()`);
 }

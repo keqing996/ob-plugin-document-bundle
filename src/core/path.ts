@@ -107,8 +107,38 @@ export function incrementFilename(filename: string, index: number): string {
   return `${filename.slice(0, -extension.length)}-${index}${extension}`;
 }
 
+const NON_ATTACHMENT_EXTENSIONS = new Set([".md", ".canvas", ".base"]);
+
 export function isImageFilename(filename: string): boolean {
   return [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"].includes(extname(filename));
+}
+
+export function isAttachmentFilename(filename: string): boolean {
+  const extension = extname(filename);
+  if (extension.length === 0 || NON_ATTACHMENT_EXTENSIONS.has(extension)) {
+    return false;
+  }
+
+  return /^\.(?=.*[a-z])[a-z0-9]{1,10}$/i.test(extension);
+}
+
+export function resolveRelativeVaultPath(noteDir: string, relativePath: string): string | null {
+  const segments = normalizeVaultPath(noteDir).split("/").filter(Boolean);
+  for (const segment of relativePath.replace(/\\/g, "/").split("/")) {
+    if (segment.length === 0 || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      if (segments.length === 0) {
+        return null;
+      }
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+
+  return segments.length > 0 ? segments.join("/") : null;
 }
 
 export function encodeMarkdownPath(path: string): string {
