@@ -87,8 +87,11 @@ vi.mock("obsidian", () => {
 
   return {
     Component: class {},
+    editorInfoField: {},
+    editorLivePreviewField: {},
     FuzzySuggestModal: Modal,
     getLanguage: () => "en",
+    MarkdownRenderChild: class {},
     MarkdownView,
     Modal,
     Notice,

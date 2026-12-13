@@ -95,10 +95,11 @@ try {
     assert(originalRequests.filter(url => url.endsWith("/Save-ready.jpg")).length === 1, "Expected a single original GET across panes");
     await verifyMobileCovers(client);
     assert(originalRequests.filter(url => url.endsWith("/Cancel-ready.jpg")).length === 1, "Opening the mobile sheet duplicated a download");
+    const inlineWidgets = await verifyInlineWidgets(client);
     await sleep(100);
     originals.close();
     assert(canceled, "Turning off covers did not abort the original HTTP transfer");
-    console.log(JSON.stringify({ ...result, crossBundlePaste: true, bundleRenames, covers, mobileCovers: true, originalSaveAndCancel: true }, null, 2));
+    console.log(JSON.stringify({ ...result, crossBundlePaste: true, bundleRenames, covers, mobileCovers: true, inlineWidgets, originalSaveAndCancel: true }, null, 2));
   } finally {
     client.ws.close();
   }
@@ -1612,6 +1613,163 @@ async function verifyBundleRenameLinks(client: DevToolsClient): Promise<unknown>
       check(!vault.getConfig('alwaysUpdateLinks'), 'Bundle rename changed global link settings.');
     }
     return { main: main.path, attachment: attachment.path };
+  })()`);
+}
+
+async function verifyInlineWidgets(client: DevToolsClient): Promise<{
+  disabledNative: boolean;
+  readingRendered: boolean;
+  readingResizedHeight: number;
+  livePreviewRendered: boolean;
+  livePreviewNoDuplicateEmbed: boolean;
+  cursorRevealsRaw: boolean;
+  sourceModeRaw: boolean;
+  nonBundleIgnored: boolean;
+  dropHtmlEmbedded: boolean;
+  disabledCleanup: boolean;
+}> {
+  return evaluate(client, `(async () => {
+    const { vault, workspace, plugins } = window.app;
+    const plugin = plugins.plugins['documents-bundle'];
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    const waitFor = async (fn, msg, ms = 6000) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        const res = fn();
+        if (res) return res;
+        await new Promise(r => setTimeout(r, 80));
+      }
+      throw Error(msg);
+    };
+
+    const htmlContent = "<!DOCTYPE html><html><head><title>Smoke Demo</title></head><body><div id='box' style='height:140px'>init</div><script>setTimeout(function(){document.getElementById('box').style.height='310px';},20);</script></body></html>";
+    await vault.createFolder('Widget Check/assets');
+    await vault.create('Widget Check/assets/demo.html', htmlContent);
+    const md = '# Widget Check\\n\\n![Demo Widget](./assets/demo.html)\\n';
+    const note = await vault.create('Widget Check/Widget Check.md', md);
+    const nonBundle = await vault.create('Widget NonBundle.md', md);
+
+    const readingLeaf = workspace.getLeaf('tab');
+    await readingLeaf.openFile(note, { state: { mode: 'preview' } });
+
+    // 1. Disabled by default -> zero widget iframes in Reading View
+    await waitFor(
+      () => readingLeaf.view.contentEl.querySelector('.internal-embed[src]'),
+      'Disabled Reading View did not render native embed'
+    );
+    check(!readingLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'), 'Iframe mounted while disabled');
+
+    // 2. Enable inline widgets live -> Reading View sandbox mounts and auto-resizes >= 300px
+    plugin.settings.enableInlineWidgets = true;
+    await plugin.saveSettings();
+
+    const readingIframe = await waitFor(
+      () => readingLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'),
+      'Enabled Reading View embed did not mount iframe'
+    );
+    check(readingIframe.getAttribute('sandbox') === 'allow-scripts', 'Unexpected Reading sandbox attribute: ' + readingIframe.getAttribute('sandbox'));
+    check(
+      readingLeaf.view.contentEl.querySelector('.internal-embed[data-documents-bundle-widget="active"]') !== null,
+      'Reading embed missing active attribute'
+    );
+    const readingResizedHeight = await waitFor(() => {
+      const h = readingIframe.getBoundingClientRect().height;
+      return h >= 300 ? Math.round(h) : 0;
+    }, 'Reading widget iframe did not auto-resize');
+
+    // 3. Live Preview -> mounts iframe when cursor is away from embed line, no duplicate native embed
+    const editorLeaf = workspace.getLeaf('tab');
+    await editorLeaf.openFile(note, { state: { mode: 'source', source: false } });
+    const lpView = editorLeaf.view;
+    await waitFor(() => lpView?.editor, 'Could not open note in Live Preview');
+    lpView.editor.setCursor({ line: 0, ch: 0 });
+    const lpIframe = await waitFor(
+      () => lpView.contentEl.querySelector('.documents-bundle-widget-iframe'),
+      'Live Preview embed did not mount iframe'
+    );
+    check(lpIframe.getAttribute('sandbox') === 'allow-scripts', 'Unexpected Live Preview sandbox attribute');
+    await waitFor(() => lpIframe.getBoundingClientRect().height >= 300, 'Live Preview widget iframe did not auto-resize');
+
+    const visibleNativeEmbeds = [...lpView.contentEl.querySelectorAll('.internal-embed.file-embed')]
+      .filter((el) => !el.closest('.documents-bundle-widget-cm-host') && el.getBoundingClientRect().height > 0);
+    const livePreviewNoDuplicateEmbed = visibleNativeEmbeds.length === 0;
+    check(livePreviewNoDuplicateEmbed, 'Duplicate visible native embed rendered in Live Preview');
+
+    // 4. Live Preview cursor on embed line -> collapses back to raw Markdown
+    lpView.editor.setCursor({ line: 2, ch: 2 });
+    await waitFor(
+      () => !lpView.contentEl.querySelector('.documents-bundle-widget-iframe'),
+      'Cursor on embed line did not reveal raw Markdown in Live Preview'
+    );
+
+    // Move cursor back away so Live Preview mounts again, then verify Source Mode
+    lpView.editor.setCursor({ line: 0, ch: 0 });
+    await waitFor(() => lpView.contentEl.querySelector('.documents-bundle-widget-iframe'), 'Live Preview did not re-mount after cursor left');
+
+    // 5. Source Mode -> raw Markdown, zero iframes
+    await editorLeaf.setViewState({ ...editorLeaf.getViewState(), state: { ...editorLeaf.getViewState().state, mode: 'source', source: true } });
+    await waitFor(
+      () => !editorLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'),
+      'Source Mode still rendered widget iframe'
+    );
+
+    // Restore Live Preview for drop check later
+    await editorLeaf.setViewState({ ...editorLeaf.getViewState(), state: { ...editorLeaf.getViewState().state, mode: 'source', source: false } });
+    editorLeaf.view.editor.setCursor({ line: 0, ch: 0 });
+    await waitFor(() => editorLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'), 'Failed to restore Live Preview');
+
+    // 6. Non-bundle note in Reading View & Live Preview -> zero iframes, zero widget cards
+    const nonBundleLeaf = workspace.getLeaf('tab');
+    await nonBundleLeaf.openFile(nonBundle, { state: { mode: 'preview' } });
+    await sleep(300);
+    check(!nonBundleLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'), 'Non-bundle Reading View mounted iframe');
+    check(!nonBundleLeaf.view.contentEl.querySelector('.documents-bundle-widget'), 'Non-bundle Reading View rendered widget card');
+
+    await nonBundleLeaf.setViewState({ ...nonBundleLeaf.getViewState(), state: { ...nonBundleLeaf.getViewState().state, mode: 'source', source: false } });
+    await sleep(250);
+    check(!nonBundleLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe'), 'Non-bundle Live Preview mounted iframe');
+
+    // 7. Drop .html into bundle while enabled -> inserts ![dropped](./assets/dropped.html)
+    lpView.editor.setCursor({ line: 3, ch: 0 });
+    const dropHtmlEvent = {
+      dataTransfer: { files: [new File(['<!DOCTYPE html><body>Drop</body>'], 'dropped.html', { type: 'text/html' })] },
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; }
+    };
+    workspace.trigger('editor-drop', dropHtmlEvent, lpView.editor, lpView);
+    await waitFor(
+      () => vault.getAbstractFileByPath('Widget Check/assets/dropped.html') !== null,
+      'Dropped html file was not saved to bundle assets'
+    );
+    const dropHtmlEmbedded = lpView.editor.getValue().includes('![dropped](./assets/dropped.html)');
+    check(dropHtmlEmbedded, 'Dropped html did not insert embed link: ' + lpView.editor.getValue());
+
+    // 8. Disable again -> tears down iframes live in both Reading View and Live Preview
+    plugin.settings.enableInlineWidgets = false;
+    await plugin.saveSettings();
+    await waitFor(
+      () => !readingLeaf.view.contentEl.querySelector('.documents-bundle-widget-iframe')
+        && !lpView.contentEl.querySelector('.documents-bundle-widget-iframe')
+        && !readingLeaf.view.contentEl.querySelector('.internal-embed[data-documents-bundle-widget="active"]'),
+      'Disabling inline widgets did not clean up Reading and Live Preview widgets'
+    );
+
+    readingLeaf.detach();
+    editorLeaf.detach();
+    nonBundleLeaf.detach();
+
+    return {
+      disabledNative: true,
+      readingRendered: true,
+      readingResizedHeight,
+      livePreviewRendered: true,
+      livePreviewNoDuplicateEmbed,
+      cursorRevealsRaw: true,
+      sourceModeRaw: true,
+      nonBundleIgnored: true,
+      dropHtmlEmbedded,
+      disabledCleanup: true
+    };
   })()`);
 }
 

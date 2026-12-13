@@ -2,7 +2,7 @@ import type { Editor, MarkdownView, TFile, Vault } from "obsidian";
 import type DocumentsBundlePlugin from "../main";
 import { createAttachmentMarkdownLink } from "../core/links";
 import { getAvailableFilename } from "../core/naming";
-import { formatTimestamp, isImageFilename, joinVaultPath } from "../core/path";
+import { formatTimestamp, isHtmlFilename, isImageFilename, joinVaultPath, stripExtension } from "../core/path";
 import { BUNDLE_ASSETS_FOLDER_NAME } from "../settings";
 import { ObsidianBundleFileSystem } from "./fs";
 
@@ -73,10 +73,12 @@ export async function handleIncomingAttachments(plugin: DocumentsBundlePlugin, t
   const links: string[] = [];
   for (const file of target.files) {
     const filename = await writeIncomingFile(plugin.app.vault, target.assetsFolderPath, file);
+    const embedHtml = plugin.settings.enableInlineWidgets && isHtmlFilename(filename);
     links.push(createAttachmentMarkdownLink({
       attachmentFolderName: BUNDLE_ASSETS_FOLDER_NAME,
       filename,
-      isImage: isImageFilename(filename)
+      isImage: isImageFilename(filename) || embedHtml,
+      altText: embedHtml ? stripExtension(filename) : undefined
     }));
   }
 

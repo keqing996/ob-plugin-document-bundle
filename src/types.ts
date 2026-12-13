@@ -6,6 +6,7 @@ export interface DocumentsBundleSettings {
   handleBundleAttachments: boolean;
   enhanceNativeFileExplorer: boolean;
   bundleBadgeMode: BundleBadgeMode;
+  enableInlineWidgets: boolean;
 }
 
 export interface BundleInfo {

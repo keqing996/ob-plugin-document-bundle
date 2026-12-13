@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.0 · 2026-12-13
+
+### 更新日志
+
+- 新增可选功能「开启 inline widget」（默认关闭）：开启后，文档包主文档中独立成行、指向 `./assets/` 的纯单文件 HTML 标准嵌入（如 `![标题](./assets/demo.html)`）会在隔离的离线沙箱（仅 `allow-scripts`，`connect-src 'none'`）中渲染，同时支持实时预览与阅读视图。
+- 支持 Obsidian 风格的 `|` 修饰参数，可配置固定高度（如 `400` 或 `auto`）、主题模式（`light` / `dark` / `auto`）与加载策略（`visible` / `click` / `eager`），并自动同步 Obsidian 明暗主题变量、按内容自适应高度，在滚出视口时自动暂停 `requestAnimationFrame`。
+- 组件卡片内置重新加载、全屏模态窗查看、打开 HTML 源文件以及实时预览一键切换编辑嵌入语法按钮；修改 `./assets/` 下的 HTML 文件时自动刷新。
+- 开启该开关后，向文档包拖入或粘贴 `.html` / `.htm` 文件会自动插入 `![name](./assets/name.html)` 嵌入链接；文件重命名、文档包改名及跨文档包复制/剪切传递附件均复用原生标准嵌入机制，关闭插件后笔记仍保持纯标准 Markdown。
+
+适用于 Obsidian 1.8.7 及以上版本，支持桌面端和移动端。
+
+### Changes
+
+- Added an opt-in **Enable inline widgets** setting (off by default): when enabled, standalone Markdown embeds pointing to single-file `.html` assets under `./assets/` (such as `![Title](./assets/demo.html)`) render inside bundle main notes in both Live Preview and Reading view within an isolated offline sandbox (`sandbox="allow-scripts"`, `connect-src 'none'`).
+- Supported optional Obsidian-style pipe modifiers after `|` for fixed height (`400` or `auto`), theme (`light`, `dark`, `auto`), and loading mode (`visible`, `click`, `eager`), with automatic Obsidian theme variable syncing, content-driven auto-resizing, and offscreen `requestAnimationFrame` pausing.
+- Added a widget toolbar with reload, fullscreen modal view, open HTML source file, and Live Preview quick-edit controls, plus automatic reloads when the underlying `./assets/*.html` file changes.
+- Dragging or pasting `.html` / `.htm` files into a bundle now inserts `![name](./assets/name.html)` automatically when **Enable inline widgets** is enabled; renames and cross-bundle copy/cut transfers work natively with standard Markdown embeds, leaving notes plain and portable when disabled.
+
+Requires Obsidian 1.8.7 or later on desktop or mobile.
+
 ## 1.2.3 · 2026-12-12
 
 ### 更新日志

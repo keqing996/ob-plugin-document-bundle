@@ -1,5 +1,6 @@
 import { BundleClipboard } from "./obsidian/bundle-clipboard";
 import { BundleCovers } from "./obsidian/bundle-covers";
+import { InlineWidgets } from "./obsidian/inline-widgets";
 import { getLanguage, MarkdownView, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
 import { getBundleInfoFromFolderPath, getBundleInfoFromMainFilePath, isBundleFolderSnapshot, type BundleFolderChildSnapshot } from "./core/bundle";
 import { rewriteAttachmentLinksForMovedFile } from "./core/document-links";
@@ -32,6 +33,7 @@ declare const require: (moduleName: "electron") => ElectronShellModule;
 export default class DocumentsBundlePlugin extends Plugin {
   settings: DocumentsBundleSettings = DEFAULT_SETTINGS;
   private covers?: BundleCovers;
+  private inlineWidgets?: InlineWidgets;
   private fs!: ObsidianBundleFileSystem;
   private bundleRename?: BundleRename;
   private readonly nativeFileExplorers = new Map<Document, NativeFileExplorerPatch>();
@@ -107,6 +109,8 @@ export default class DocumentsBundlePlugin extends Plugin {
     });
 
     this.syncCovers();
+    this.inlineWidgets = this.addChild(new InlineWidgets(this));
+    this.syncInlineWidgets();
     this.addSettingTab(new DocumentsBundleSettingTab(this.app, this));
 
     this.syncNativeFileExplorers();
@@ -189,8 +193,13 @@ export default class DocumentsBundlePlugin extends Plugin {
     }
   }
 
+  private syncInlineWidgets(): void {
+    this.inlineWidgets?.setEnabled(this.settings.enableInlineWidgets);
+  }
+
   async saveSettings(): Promise<void> {
     this.syncCovers();
+    this.syncInlineWidgets();
     this.syncNativeFileExplorers();
     await this.saveData(this.settings);
   }

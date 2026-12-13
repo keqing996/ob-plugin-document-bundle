@@ -7,7 +7,8 @@ describe("settings", () => {
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: true,
-      bundleBadgeMode: "icon"
+      bundleBadgeMode: "icon",
+      enableInlineWidgets: false
     });
   });
 
@@ -35,7 +36,8 @@ describe("settings", () => {
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: false,
-      bundleBadgeMode: "bold"
+      bundleBadgeMode: "bold",
+      enableInlineWidgets: false
     });
   });
 
@@ -51,7 +53,8 @@ describe("settings", () => {
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
-      bundleBadgeMode: "none"
+      bundleBadgeMode: "none",
+      enableInlineWidgets: false
     });
   });
 
@@ -61,14 +64,16 @@ describe("settings", () => {
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
-      bundleBadgeMode: "icon"
+      bundleBadgeMode: "icon",
+      enableInlineWidgets: false
     });
     expect(normalizeSettings({ handleDroppedAttachments: false })).toEqual({
       enableCovers: true,
       autoNetworkCover: false,
       handleBundleAttachments: false,
       enhanceNativeFileExplorer: true,
-      bundleBadgeMode: "icon"
+      bundleBadgeMode: "icon",
+      enableInlineWidgets: false
     });
   });
 
@@ -82,7 +87,14 @@ describe("settings", () => {
       autoNetworkCover: false,
       handleBundleAttachments: true,
       enhanceNativeFileExplorer: true,
-      bundleBadgeMode: "icon"
+      bundleBadgeMode: "icon",
+      enableInlineWidgets: false
     });
+  });
+
+  it("requires an explicit boolean opt-in for inline widgets", () => {
+    expect(normalizeSettings({}).enableInlineWidgets).toBe(false);
+    expect(normalizeSettings({ enableInlineWidgets: "true" }).enableInlineWidgets).toBe(false);
+    expect(normalizeSettings({ enableInlineWidgets: true }).enableInlineWidgets).toBe(true);
   });
 });

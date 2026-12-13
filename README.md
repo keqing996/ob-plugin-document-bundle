@@ -127,11 +127,27 @@ Right-click a bundle folder and choose **Migrate attachments to bundle**.
 
 Review the source and destination paths before confirming. The plugin moves the listed files into `assets/` and updates this note’s links. If another note uses an original path, its link may need updating too.
 
+### Inline Widgets (Optional)
+
+Enable **Settings → Documents Bundle → Enable inline widgets** (off by default) to render standalone Markdown embeds pointing to single-file `.html` widgets inside the active bundle's `./assets/` folder inside an isolated offline sandbox (`sandbox="allow-scripts"`, `connect-src 'none'`):
+
+```markdown
+![Spring Lab](./assets/spring-lab.html)
+![Harmonic Oscillator|400,light,click](./assets/spring-lab.html)
+```
+
+- Only pure self-contained single-file HTML files under `./assets/` are rendered in bundle main documents.
+- Optional Obsidian-style modifiers after `|` control fixed height (`400` or `auto`), theme (`light`, `dark`, `auto`), and loading mode (`visible`, `click`, `eager`).
+- Dragging or pasting an `.html` file into a bundle inserts `![name](./assets/name.html)` automatically when **Enable inline widgets** is turned on, and native link updates on rename plus cross-bundle copy/cut attachment transfers work automatically.
+
+![Enable inline widgets and run a sandboxed HTML physics demo in Live Preview, fullscreen, and Reading view](images/inline-widget.gif)
+
 ## Settings
 
 - **Enable page covers** is on by default. Turning it off hides existing covers, removes cover actions and skips cover selection on creation. Turning it back on restores existing covers and the saved automatic-cover preference.
 - **Automatically add a network cover when creating a document** appears when page covers are enabled and is off by default. It enables random covers for new bundles. You can manually add or change a network cover with either setting.
 - **Handle pasted and dropped attachments in bundles** saves incoming files to the active bundle's `assets/` folder, and copies or moves local attachments when pasting passages copied or cut from another bundle.
+- **Enable inline widgets** is off by default. When enabled, standalone embeds like `![Title](./assets/demo.html)` in bundle main documents render single-file HTML widgets inside an isolated offline sandbox.
 - **Enhance native File Explorer** marks bundle folders, hides bundle internals visually, and opens the main document when the bundle title is clicked.
 - **Bundle marker style** lets bundle folders show no marker, a package icon in the folder icon position or after the bundle name, a bold title, or a `Bundle` text badge. The example next to the dropdown updates as you choose a style.
 

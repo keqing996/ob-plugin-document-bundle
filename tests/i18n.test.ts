@@ -35,5 +35,11 @@ describe("i18n", () => {
     expect(translate("en", "settings.bundleBadgeMode.bold")).toBe("Bold title");
     expect(translate("zh", "settings.bundleBadgeMode.bold")).toBe("加粗标题");
     expect(translate("en", "settings.bundleBadgeMode.text")).toBe("Text badge");
+    expect(translate("en", "settings.enableInlineWidgets.name")).toBe("Enable inline widgets");
+    expect(translate("zh", "settings.enableInlineWidgets.name")).toBe("开启 inline widget");
+    expect(translate("en", "settings.enableInlineWidgets.desc")).toContain("./assets/");
+    expect(translate("zh", "settings.enableInlineWidgets.desc")).toContain("./assets/");
+    expect(translate("en", "widget.editSource")).toBe("Edit embed");
+    expect(translate("zh", "widget.editSource")).toBe("编辑嵌入语法");
   });
 });

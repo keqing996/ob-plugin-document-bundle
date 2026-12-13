@@ -56,6 +56,18 @@ export class DocumentsBundleSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
+      .setName(this.plugin.t("settings.enableInlineWidgets.name"))
+      .setDesc(this.plugin.t("settings.enableInlineWidgets.desc"))
+      .addToggle((toggle) => {
+        toggle
+          .setValue(this.plugin.settings.enableInlineWidgets)
+          .onChange(async (value) => {
+            this.plugin.settings.enableInlineWidgets = value;
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
       .setName(this.plugin.t("settings.enhanceNativeFileExplorer.name"))
       .setDesc(this.plugin.t("settings.enhanceNativeFileExplorer.desc"))
       .addToggle((toggle) => {

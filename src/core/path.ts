@@ -113,6 +113,11 @@ export function isImageFilename(filename: string): boolean {
   return [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"].includes(extname(filename));
 }
 
+export function isHtmlFilename(filename: string): boolean {
+  const extension = extname(filename);
+  return extension === ".html" || extension === ".htm";
+}
+
 export function isAttachmentFilename(filename: string): boolean {
   const extension = extname(filename);
   if (extension.length === 0 || NON_ATTACHMENT_EXTENSIONS.has(extension)) {

@@ -8,7 +8,8 @@ export const DEFAULT_SETTINGS: DocumentsBundleSettings = {
   autoNetworkCover: false,
   handleBundleAttachments: true,
   enhanceNativeFileExplorer: true,
-  bundleBadgeMode: DEFAULT_BUNDLE_BADGE_MODE
+  bundleBadgeMode: DEFAULT_BUNDLE_BADGE_MODE,
+  enableInlineWidgets: false
 };
 
 export function normalizeSettings(savedSettings: unknown): DocumentsBundleSettings {
@@ -29,7 +30,8 @@ export function normalizeSettings(savedSettings: unknown): DocumentsBundleSettin
       : DEFAULT_SETTINGS.enhanceNativeFileExplorer,
     bundleBadgeMode: isBundleBadgeMode(data.bundleBadgeMode)
       ? data.bundleBadgeMode
-      : DEFAULT_SETTINGS.bundleBadgeMode
+      : DEFAULT_SETTINGS.bundleBadgeMode,
+    enableInlineWidgets: data.enableInlineWidgets === true
   };
 }
 

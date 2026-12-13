@@ -461,7 +461,7 @@ describe("BundleClipboard workflow", () => {
       return handled;
     };
 
-    return { files, trashed, resolvedLinks, noteA, photoA, noteB, viewA, viewB, viewS, stateARef, stateBRef, stateSRef, runCut, runCopy, runPaste, makeClipboardData };
+    return { files, trashed, resolvedLinks, addFile, noteA, photoA, noteB, viewA, viewB, viewS, stateARef, stateBRef, stateSRef, runCut, runCopy, runPaste, makeClipboardData };
   }
 
   it("trashes source attachment after cut-paste when no references remain", async () => {
@@ -525,5 +525,43 @@ describe("BundleClipboard workflow", () => {
     const handled = await env.runPaste(env.viewB, plainOnly);
     expect(handled).toBe(false);
     expect(env.files.has("Bundle B/assets/photo.png")).toBe(false);
+  });
+
+  it("copies embedded single-file html widgets across bundles while preserving alt options", async () => {
+    const env = setupEnvironment();
+    const htmlBytes = new TextEncoder().encode("<!DOCTYPE html><body>Widget</body>").buffer;
+    env.addFile("Bundle A/assets/spring-lab.html", htmlBytes);
+    const embedLine = "![Spring Lab|400,light](./assets/spring-lab.html)";
+    env.viewA.cm.dispatch({
+      changes: { from: 0, to: env.stateARef.state.doc.length, insert: `Intro\n${embedLine}` }
+    });
+    const text = env.stateARef.state.doc.toString();
+    const start = text.indexOf(embedLine);
+    const data = env.runCopy(env.viewA, start, text.length);
+
+    const handled = await env.runPaste(env.viewB, data);
+    expect(handled).toBe(true);
+    expect(env.stateBRef.state.doc.toString()).toBe(embedLine);
+    expect(env.files.has("Bundle B/assets/spring-lab.html")).toBe(true);
+    expect(env.files.has("Bundle A/assets/spring-lab.html")).toBe(true);
+  });
+
+  it("moves unreferenced single-file html widget on cut-paste between bundles", async () => {
+    const env = setupEnvironment();
+    const htmlBytes = new TextEncoder().encode("<!DOCTYPE html><body>Widget</body>").buffer;
+    env.addFile("Bundle A/assets/spring-lab.html", htmlBytes);
+    const embedLine = "![Spring Lab|400,light](./assets/spring-lab.html)";
+    env.viewA.cm.dispatch({
+      changes: { from: 0, to: env.stateARef.state.doc.length, insert: `Keep\n${embedLine}` }
+    });
+    const text = env.stateARef.state.doc.toString();
+    const start = text.indexOf(embedLine);
+    const data = env.runCut(env.viewA, start, text.length);
+
+    const handled = await env.runPaste(env.viewB, data);
+    expect(handled).toBe(true);
+    expect(env.files.has("Bundle B/assets/spring-lab.html")).toBe(true);
+    expect(env.files.has("Bundle A/assets/spring-lab.html")).toBe(false);
+    expect(env.trashed).toEqual(["Bundle A/assets/spring-lab.html"]);
   });
 });

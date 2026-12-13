@@ -176,6 +176,46 @@ describe("Obsidian attachment handlers", () => {
     expect(editor.inserted).toBe("[brief.pdf](./assets/brief.pdf)");
   });
 
+  it("inserts an embed link when dropping an html file with inline widgets enabled", async () => {
+    const vault = new FakeVault();
+    vault.addFolder("Project");
+    vault.addFolder("Project/assets");
+    vault.addFile("Project/Project.md");
+    const editor = new FakeEditor();
+    const event = fakeDropEvent([new File(["<html></html>"], "demo.html", { type: "text/html" })]);
+
+    await handleDrop(
+      fakePlugin(vault, { enableInlineWidgets: true }),
+      event as unknown as DragEvent,
+      editor as unknown as Editor,
+      fakeView("Project/Project.md") as unknown as MarkdownView
+    );
+
+    expect(event.prevented).toBe(true);
+    expect(vault.files.has("Project/assets/demo.html")).toBe(true);
+    expect(editor.inserted).toBe("![demo](./assets/demo.html)");
+  });
+
+  it("inserts a regular link when dropping an html file with inline widgets disabled", async () => {
+    const vault = new FakeVault();
+    vault.addFolder("Project");
+    vault.addFolder("Project/assets");
+    vault.addFile("Project/Project.md");
+    const editor = new FakeEditor();
+    const event = fakeDropEvent([new File(["<html></html>"], "demo.html", { type: "text/html" })]);
+
+    await handleDrop(
+      fakePlugin(vault, { enableInlineWidgets: false }),
+      event as unknown as DragEvent,
+      editor as unknown as Editor,
+      fakeView("Project/Project.md") as unknown as MarkdownView
+    );
+
+    expect(event.prevented).toBe(true);
+    expect(vault.files.has("Project/assets/demo.html")).toBe(true);
+    expect(editor.inserted).toBe("[demo.html](./assets/demo.html)");
+  });
+
   it("does not intercept dropped files when another handler already prevented default behavior", async () => {
     const vault = new FakeVault();
     vault.addFolder("Project");
@@ -307,6 +347,7 @@ function fakePlugin(
   vault: FakeVault,
   overrides: {
     handleBundleAttachments?: boolean;
+    enableInlineWidgets?: boolean;
     convertFileToBundle?: (file: FakeFileEntry) => Promise<BundleInfo>;
     confirm?: () => Promise<boolean>;
   } = {}
@@ -316,7 +357,8 @@ function fakePlugin(
     autoNetworkCover: false,
     handleBundleAttachments: overrides.handleBundleAttachments ?? true,
     enhanceNativeFileExplorer: true,
-    bundleBadgeMode: "icon"
+    bundleBadgeMode: "icon",
+    enableInlineWidgets: overrides.enableInlineWidgets ?? false
   };
 
   return {
